@@ -1,6 +1,8 @@
 import uuid
 from django.conf import settings
 from django.db import models
+from django.db.models.signals import post_save
+from django.dispatch import receiver
 
 
 class SellerStatus(models.TextChoices):
@@ -198,3 +200,46 @@ class BuyerReview(models.Model):
     def __str__(self):
         return f"{self.rating}★ para {self.customer.email} por {self.seller.store_name}"
 
+
+
+class MemberRole(models.TextChoices):
+    OWNER = "owner", "Dona(o)"
+    MANAGER = "manager", "Gerente"
+    EDITOR = "editor", "Editor(a)"
+
+
+class SellerMember(models.Model):
+    """Pessoa com acesso ao painel de uma loja, com login próprio.
+
+    O dono original (Seller.user) também tem um registro aqui, com role=owner.
+    Quem resolve a loja do usuário é core.store_access.get_store_access.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    seller = models.ForeignKey(Seller, on_delete=models.CASCADE, related_name="members")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="store_memberships")
+    role = models.CharField(max_length=20, choices=MemberRole.choices, default=MemberRole.MANAGER)
+    invited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "membro da loja"
+        verbose_name_plural = "membros da loja"
+        ordering = ["created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["seller", "user"], name="uniq_seller_member"),
+        ]
+
+    def __str__(self):
+        return f"{self.user.email} — {self.seller.store_name} ({self.role})"
+
+
+@receiver(post_save, sender=Seller)
+def ensure_owner_membership(sender, instance, created, **kwargs):
+    """Toda loja nasce com o dono como membro "owner" (apply, bootstrap, admin, seeds)."""
+    if kwargs.get("raw"):
+        return
+    SellerMember.objects.get_or_create(
+        seller=instance, user_id=instance.user_id, defaults={"role": MemberRole.OWNER}
+    )

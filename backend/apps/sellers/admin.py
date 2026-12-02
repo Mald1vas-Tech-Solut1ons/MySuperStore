@@ -1,9 +1,18 @@
 from django.contrib import admin
-from .models import Seller
+from .models import Seller, SellerMember
+
+
+class SellerMemberInline(admin.TabularInline):
+    model = SellerMember
+    fk_name = "seller"
+    extra = 0
+    autocomplete_fields = ("user",)
+    readonly_fields = ("invited_by", "created_at")
 
 
 @admin.register(Seller)
 class SellerAdmin(admin.ModelAdmin):
+    inlines = [SellerMemberInline]
     list_display = (
         "store_name", "user", "status", "featured_rank", "receives_in_master",
         "commission_rate", "efi_payee_code", "created_at",

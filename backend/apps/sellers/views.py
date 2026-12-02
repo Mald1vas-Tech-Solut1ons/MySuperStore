@@ -6,7 +6,8 @@ from rest_framework import generics, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from core.permissions import is_platform_admin, IsApprovedSeller, IsSeller
+from core.permissions import is_platform_admin, IsApprovedSeller, IsSeller, StoreOwnerForWrites, StoreRole
+from core.store_access import MANAGE_ROLES, get_store
 
 from .models import Seller
 from .serializers import (
@@ -71,10 +72,11 @@ class SellerApplyView(generics.CreateAPIView):
 # -- Painel do vendedor --------------------------------------------------------
 
 class SellerMeView(generics.RetrieveUpdateAPIView):
-    permission_classes = [IsSeller]
+    # Qualquer membro vê; só a dona/dono altera dados da loja e de recebimento.
+    permission_classes = [StoreOwnerForWrites]
 
     def get_object(self):
-        return self.request.user.seller_profile
+        return get_store(self.request.user)
 
     def get_serializer_class(self):
         if self.request.method in ("PUT", "PATCH"):
@@ -106,7 +108,7 @@ class SellerProductViewSet(viewsets.ModelViewSet):
     def _base_queryset(self):
         from apps.catalog.models import Product, ProductImage, ProductVariant
         return (
-            Product.objects.filter(seller=self.request.user.seller_profile)
+            Product.objects.filter(seller=get_store(self.request.user))
             .select_related("category", "brand")
             .prefetch_related(
                 Prefetch(
@@ -148,7 +150,7 @@ class SellerProductViewSet(viewsets.ModelViewSet):
         return ProductListSerializer
 
     def perform_create(self, serializer):
-        product = serializer.save(seller=self.request.user.seller_profile)
+        product = serializer.save(seller=get_store(self.request.user))
         # Garante ao menos uma variante padrão — sem isso o produto não entra no
         # carrinho (o checkout opera sobre variantes). O estoque inicial é opcional.
         from apps.catalog.models import ProductVariant
@@ -209,7 +211,7 @@ class SellerProductViewSet(viewsets.ModelViewSet):
     def _get_product(self, pk):
         from apps.catalog.models import Product
         try:
-            return Product.objects.get(pk=pk, seller=self.request.user.seller_profile)
+            return Product.objects.get(pk=pk, seller=get_store(self.request.user))
         except Product.DoesNotExist:
             from rest_framework.exceptions import NotFound
             raise NotFound("Produto nao encontrado.")
@@ -226,7 +228,7 @@ class SellerProductViewSet(viewsets.ModelViewSet):
     def _get_product(self, pk):
         from apps.catalog.models import Product
         try:
-            return Product.objects.get(pk=pk, seller=self.request.user.seller_profile)
+            return Product.objects.get(pk=pk, seller=get_store(self.request.user))
         except Product.DoesNotExist:
             from rest_framework.exceptions import NotFound
             raise NotFound("Produto nao encontrado.")
@@ -430,10 +432,10 @@ class SellerMentorView(APIView):
     GET /api/v1/sellers/me/mentor/ — Painel de métricas e sugestões do Mentor de Vendas.
     POST /api/v1/sellers/me/mentor/impulsionar/ — Executa ação de impulsionamento (10% OFF por 7 dias).
     """
-    permission_classes = [IsApprovedSeller]
+    permission_classes = [StoreRole(*MANAGE_ROLES)]
 
     def get(self, request):
-        seller = request.user.seller_profile
+        seller = get_store(request.user)
         products = Product.objects.filter(seller=seller)
 
         total_views = sum(p.views_count for p in products)
@@ -479,7 +481,7 @@ class SellerMentorView(APIView):
             return Response({"detail": "product_slug é obrigatório."}, status=400)
 
         try:
-            product = Product.objects.get(slug=product_slug, seller=request.user.seller_profile)
+            product = Product.objects.get(slug=product_slug, seller=get_store(request.user))
         except Product.DoesNotExist:
             return Response({"detail": "Produto não encontrado."}, status=404)
 
@@ -509,10 +511,10 @@ class SellerLeadsView(APIView):
     """
     GET /api/v1/sellers/me/leads/ — Listagem de clientes com intenção de compra.
     """
-    permission_classes = [IsApprovedSeller]
+    permission_classes = [StoreRole(*MANAGE_ROLES)]
 
     def get(self, request):
-        seller = request.user.seller_profile
+        seller = get_store(request.user)
         
         # Carrinhos com produtos do vendedor
         cart_items = CartItem.objects.filter(
@@ -571,8 +573,8 @@ class ChatRoomViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         qs = ChatRoom.objects.all()
-        if hasattr(user, "seller_profile"):
-            qs = qs.filter(Q(customer=user) | Q(seller=user.seller_profile))
+        if get_store(user) is not None:
+            qs = qs.filter(Q(customer=user) | Q(seller=get_store(user)))
         else:
             qs = qs.filter(customer=user)
         return qs.prefetch_related("messages__sender")
@@ -589,10 +591,10 @@ class ChatRoomViewSet(viewsets.ModelViewSet):
             product = Product.objects.filter(id=product_id).first()
 
         customer_id = request.data.get("customer_id")
-        if customer_id and hasattr(request.user, "seller_profile"):
+        if customer_id and get_store(request.user) is not None:
             from django.contrib.auth import get_user_model
             customer = get_user_model().objects.get(id=customer_id)
-            seller = request.user.seller_profile
+            seller = get_store(request.user)
         else:
             customer = request.user
             seller_id = request.data.get("seller_id")
@@ -671,10 +673,10 @@ class SellerAnalyticsView(APIView):
     GET /api/v1/sellers/me/analytics/
     Retorna métricas para o Dashboard Lojista: GMV, Conversão, Top Produtos.
     """
-    permission_classes = [IsApprovedSeller]
+    permission_classes = [StoreRole(*MANAGE_ROLES)]
 
     def get(self, request):
-        seller = request.user.seller_profile
+        seller = get_store(request.user)
         
         # 1. KPIs
         valid_statuses = [OrderStatus.CONFIRMED, OrderStatus.PROCESSING, OrderStatus.SHIPPED, OrderStatus.DELIVERED]
@@ -743,8 +745,8 @@ class SellerReviewViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        if hasattr(user, "seller_profile"):
-            return SellerReview.objects.filter(seller=user.seller_profile)
+        if get_store(user) is not None:
+            return SellerReview.objects.filter(seller=get_store(user))
         return SellerReview.objects.filter(customer=user)
 
     def perform_create(self, serializer):
@@ -764,16 +766,16 @@ class BuyerReviewViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        if hasattr(user, "seller_profile"):
-            return BuyerReview.objects.filter(seller=user.seller_profile)
+        if get_store(user) is not None:
+            return BuyerReview.objects.filter(seller=get_store(user))
         return BuyerReview.objects.filter(customer=user)
 
     def perform_create(self, serializer):
         from rest_framework.exceptions import ValidationError
-        if not hasattr(self.request.user, "seller_profile"):
+        if not get_store(self.request.user) is not None:
             raise ValidationError("Apenas lojistas podem avaliar compradores.")
         sub_order = serializer.validated_data.get("sub_order")
-        if sub_order.seller != self.request.user.seller_profile:
+        if sub_order.seller != get_store(self.request.user):
             raise ValidationError("Você só pode avaliar compradores de seus próprios pedidos.")
-        serializer.save(seller=self.request.user.seller_profile, customer=sub_order.order.user)
+        serializer.save(seller=get_store(self.request.user), customer=sub_order.order.user)
 

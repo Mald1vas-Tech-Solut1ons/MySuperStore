@@ -17,24 +17,49 @@ def is_platform_admin(user) -> bool:
 
 
 class IsSeller(BasePermission):
-    """Usuário tem role=seller OU admin com loja cadastrada."""
+    """Usuário é membro (qualquer papel) de alguma loja."""
     def has_permission(self, request, view):
-        if not (request.user and request.user.is_authenticated):
-            return False
-        if request.user.role == "seller" or is_platform_admin(request.user):
-            return hasattr(request.user, "seller_profile")
-        return False
+        from core.store_access import get_store
+        return get_store(request.user) is not None
 
 
 class IsApprovedSeller(BasePermission):
-    """Usuário é vendedor com status=approved no Mercado Pago."""
+    """Usuário é membro (qualquer papel) de uma loja aprovada."""
     def has_permission(self, request, view):
-        if not (request.user and request.user.is_authenticated):
+        from core.store_access import get_store
+        seller = get_store(request.user)
+        return bool(seller and seller.is_approved)
+
+
+def StoreRole(*roles):
+    """Permissão: membro de loja aprovada com um dos papéis dados.
+
+    Uso: permission_classes = [StoreRole("owner", "manager")]
+    """
+    class _StoreRole(BasePermission):
+        message = "Seu papel nesta loja não permite esta ação."
+
+        def has_permission(self, request, view):
+            from core.store_access import get_store_access
+            seller, role = get_store_access(request.user)
+            return bool(seller and seller.is_approved and role in roles)
+
+    _StoreRole.__name__ = "StoreRole_" + "_".join(roles)
+    return _StoreRole
+
+
+class StoreOwnerForWrites(BasePermission):
+    """Leitura para qualquer membro; alteração só para o dono."""
+    message = "Só a dona/dono da loja pode alterar estes dados."
+
+    def has_permission(self, request, view):
+        from core.store_access import get_store_access
+        seller, role = get_store_access(request.user)
+        if seller is None:
             return False
-        try:
-            return request.user.seller_profile.is_approved
-        except AttributeError:
-            return False
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            return True
+        return role == "owner"
 
 
 class IsPlatformAdmin(BasePermission):
@@ -46,10 +71,9 @@ class IsPlatformAdmin(BasePermission):
 class IsProductOwner(BasePermission):
     """Vendedor pode acessar somente seus próprios produtos."""
     def has_object_permission(self, request, view, obj):
-        try:
-            return obj.seller == request.user.seller_profile
-        except AttributeError:
-            return False
+        from core.store_access import get_store
+        seller = get_store(request.user)
+        return seller is not None and obj.seller_id == seller.pk
 
 
 class IsOrderOwner(BasePermission):

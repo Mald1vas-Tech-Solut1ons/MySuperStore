@@ -26,7 +26,10 @@ import {
   AlertTriangle,
   Settings,
   X,
-  Loader2
+  Loader2,
+  Image as ImageIcon,
+  Ticket,
+  Users,
 } from "lucide-react";
 
 // Paleta fixa de cores da loja — precisa bater com STORE_COLORS no backend.
@@ -60,9 +63,12 @@ function pickReadableText(hex: string): string {
 function DashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { isAuthenticated, user } = useAuthStore();
+  const { isAuthenticated, user, _hydrated } = useAuthStore();
   
   const [loading, setLoading] = useState(true);
+  const storeRole = useAuthStore((st) => st.user?.store_role ?? "owner");
+  const isOwner = storeRole === "owner";
+  const canManage = storeRole === "owner" || storeRole === "manager";
   const [store, setStore] = useState<any>(null);
   const [errorType, setErrorType] = useState<"no_store" | "other" | null>(null);
   
@@ -117,16 +123,21 @@ function DashboardContent() {
   };
 
   useEffect(() => {
+    // Antes de ler a sessão salva no navegador, isAuthenticated ainda é false:
+    // decidir agora mandaria quem está logado para /login (e dali para /dashboard).
+    if (!_hydrated) return;
     if (!isAuthenticated) {
       router.push("/login");
       return;
     }
-    if (isAuthenticated && user?.role !== "seller" && user?.role !== "admin") {
+    // Entra quem opera uma loja: dona(o) ou membro da equipe (gerente/editor),
+    // mesmo com conta de cliente.
+    if (isAuthenticated && !user?.store_role && user?.role !== "seller" && user?.role !== "admin") {
       router.push("/");
     } else if (isAuthenticated) {
       fetchStoreData();
     }
-  }, [isAuthenticated, user, router, searchParams]);
+  }, [_hydrated, isAuthenticated, user, router, searchParams]);
 
   const handleApply = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -367,7 +378,7 @@ function DashboardContent() {
                   {store.status === "approved" ? "Loja Ativa" : "Pendente"}
                 </span>
 
-                {store.efi_payee_code ? (
+                {!isOwner ? null : store.efi_payee_code ? (
                   <span className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold shadow-sm bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
                     <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                     Efí Bank Ativo
@@ -396,7 +407,7 @@ function DashboardContent() {
                 <span className="whitespace-nowrap">Ver Minha Loja</span>
               </button>
               
-              <button 
+              {isOwner && <button 
                 onClick={() => {
                   setStoreName(store.store_name || "");
                   setDescription(store.description || "");
@@ -420,7 +431,7 @@ function DashboardContent() {
               >
                 <Settings className="h-4 w-4 text-muted-foreground" />
                 <span className="whitespace-nowrap">Configurações</span>
-              </button>
+              </button>}
             </div>
           </div>
 
@@ -466,6 +477,38 @@ function DashboardContent() {
                 </div>
                 <span>Mensagens</span>
               </Link>
+
+              <Link
+                href="/seller/dashboard/banners"
+                className="px-4 py-3 sm:py-2.5 rounded-xl bg-card border border-border/40 hover:border-pink-500/50 hover:bg-pink-500/5 text-foreground font-medium flex flex-col sm:flex-row items-center sm:justify-start justify-center gap-2 sm:gap-2.5 transition-all text-sm group shadow-sm text-center"
+              >
+                <div className="p-1.5 rounded-md bg-pink-500/10 text-pink-500 group-hover:scale-110 transition-transform">
+                  <ImageIcon className="h-5 w-5 sm:h-4 sm:w-4" />
+                </div>
+                <span>Banners</span>
+              </Link>
+
+              {canManage && (
+                <Link
+                  href="/seller/dashboard/coupons"
+                  className="px-4 py-3 sm:py-2.5 rounded-xl bg-card border border-border/40 hover:border-emerald-500/50 hover:bg-emerald-500/5 text-foreground font-medium flex flex-col sm:flex-row items-center sm:justify-start justify-center gap-2 sm:gap-2.5 transition-all text-sm group shadow-sm text-center"
+                >
+                  <div className="p-1.5 rounded-md bg-emerald-500/10 text-emerald-500 group-hover:scale-110 transition-transform">
+                    <Ticket className="h-5 w-5 sm:h-4 sm:w-4" />
+                  </div>
+                  <span>Cupons</span>
+                </Link>
+              )}
+
+              <Link
+                href="/seller/dashboard/team"
+                className="px-4 py-3 sm:py-2.5 rounded-xl bg-card border border-border/40 hover:border-violet-500/50 hover:bg-violet-500/5 text-foreground font-medium flex flex-col sm:flex-row items-center sm:justify-start justify-center gap-2 sm:gap-2.5 transition-all text-sm group shadow-sm text-center"
+              >
+                <div className="p-1.5 rounded-md bg-violet-500/10 text-violet-500 group-hover:scale-110 transition-transform">
+                  <Users className="h-5 w-5 sm:h-4 sm:w-4" />
+                </div>
+                <span>Equipe</span>
+              </Link>
             </div>
           </div>
 
@@ -505,7 +548,7 @@ function DashboardContent() {
               </div>
             </div>
 
-            <div className="p-6 rounded-2xl border border-border/40 bg-card/40 backdrop-blur-sm space-y-4">
+            {isOwner && <div className="p-6 rounded-2xl border border-border/40 bg-card/40 backdrop-blur-sm space-y-4">
               <div className="flex justify-between items-center text-muted-foreground">
                 <span className="text-xs font-semibold uppercase tracking-wider">Saldo Pendente</span>
                 <DollarSign className="h-5 w-5 text-primary" />
@@ -516,7 +559,7 @@ function DashboardContent() {
                 </h2>
                 <p className="text-xs text-muted-foreground">Comissão da plataforma: {store.commission_rate}%</p>
               </div>
-            </div>
+            </div>}
           </div>
         </div>
       )}

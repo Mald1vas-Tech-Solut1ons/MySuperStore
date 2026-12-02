@@ -254,6 +254,10 @@ class Banner(models.Model):
     cta_text = models.CharField(max_length=50, blank=True)
     image = models.ImageField(upload_to="banners/")
     link_url = models.CharField(max_length=200, blank=True)
+    seller = models.ForeignKey(
+        "sellers.Seller", on_delete=models.CASCADE, null=True, blank=True, related_name="home_banners",
+        help_text="Loja dona do banner. Vazio = banner da plataforma.",
+    )
     active = models.BooleanField(default=True)
     order = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)

@@ -299,7 +299,9 @@ def refund_payment_view(request, pk):
     # antes ele mesmo podia se estornar sem devolver a peça.
     from core.permissions import is_platform_admin
     is_admin = request.user.is_staff or is_platform_admin(request.user)
-    is_seller = order.sub_orders.filter(seller__user=request.user).exists()
+    from core.store_access import MANAGE_ROLES, get_store_access
+    store, store_role = get_store_access(request.user)
+    is_seller = bool(store and store_role in MANAGE_ROLES and order.sub_orders.filter(seller=store).exists())
     if not (is_admin or is_seller):
         return Response({"detail": "Sem permissão para estornar este pedido."},
                         status=status.HTTP_403_FORBIDDEN)

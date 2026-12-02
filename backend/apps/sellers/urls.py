@@ -14,7 +14,12 @@ from .views import (
     BuyerReviewViewSet,
 )
 
+from .team_views import StoreBannerViewSet, StoreCouponViewSet, StoreMemberViewSet
+
 router = DefaultRouter()
+router.register("me/banners", StoreBannerViewSet, basename="seller-banners")
+router.register("me/coupons", StoreCouponViewSet, basename="seller-coupons")
+router.register("me/members", StoreMemberViewSet, basename="seller-members")
 router.register("me/chats", ChatRoomViewSet, basename="seller-chats")
 router.register("me/reviews-received", SellerReviewViewSet, basename="seller-reviews")
 router.register("me/reviews-given", BuyerReviewViewSet, basename="buyer-reviews")

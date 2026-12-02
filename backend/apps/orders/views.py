@@ -44,9 +44,11 @@ class SellerSubOrderViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         from .models import SubOrder
-        if not hasattr(self.request.user, "seller_profile"):
+        from core.store_access import MANAGE_ROLES, get_store_access
+        seller, role = get_store_access(self.request.user)
+        if seller is None or role not in MANAGE_ROLES:
             return SubOrder.objects.none()
-        return SubOrder.objects.filter(seller=self.request.user.seller_profile).order_by("-created_at")
+        return SubOrder.objects.filter(seller=seller).order_by("-created_at")
         
     def get_serializer_class(self):
         from .serializers import SubOrderSerializer
@@ -114,10 +116,12 @@ class ReturnRequestViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         from .models import ReturnRequest
+        from core.store_access import MANAGE_ROLES, get_store_access
         user = self.request.user
-        if hasattr(user, "seller_profile"):
-            # Lojista vê os pedidos de devolução das vendas dele
-            return ReturnRequest.objects.filter(order_item__sub_order__seller=user.seller_profile).order_by("-created_at")
+        seller, role = get_store_access(user)
+        if seller is not None and role in MANAGE_ROLES:
+            # Lojista (dona ou gerente) vê os pedidos de devolução das vendas da loja
+            return ReturnRequest.objects.filter(order_item__sub_order__seller=seller).order_by("-created_at")
         else:
             # Cliente vê as próprias devoluções
             return ReturnRequest.objects.filter(order_item__sub_order__order__user=user).order_by("-created_at")
@@ -161,7 +165,9 @@ class ReturnRequestViewSet(viewsets.ModelViewSet):
         from .models import ReturnRequest, ReturnStatus
         rr = self.get_object()
         
-        if not hasattr(request.user, "seller_profile") or rr.order_item.sub_order.seller != request.user.seller_profile:
+        from core.store_access import MANAGE_ROLES, get_store_access
+        seller, role = get_store_access(request.user)
+        if seller is None or role not in MANAGE_ROLES or rr.order_item.sub_order.seller_id != seller.pk:
             return Response({"error": "Acesso negado. Apenas o lojista deste item pode atualizar o status."}, status=403)
             
         new_status = request.data.get("status")
