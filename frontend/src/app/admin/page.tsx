@@ -34,7 +34,7 @@ export default function SuperAdminDashboard() {
   const router = useRouter();
 
   useEffect(() => {
-    if (isAuthenticated && user?.role !== "admin") {
+    if (isAuthenticated && !user?.is_platform_admin) {
       router.push("/");
     }
   }, [isAuthenticated, user, router]);
@@ -75,7 +75,7 @@ export default function SuperAdminDashboard() {
   const [isBroadcasting, setIsBroadcasting] = useState(false);
 
   useEffect(() => {
-    if (user?.role === "admin") {
+    if (user?.is_platform_admin) {
       fetchDashboard();
       fetchSellers();
       fetchCoupons();
