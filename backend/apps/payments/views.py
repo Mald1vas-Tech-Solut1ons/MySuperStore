@@ -297,7 +297,8 @@ def refund_payment_view(request, pk):
     order = payment.order
     # Estorno é decisão de quem vende (ou do admin). O cliente pede pela devolução;
     # antes ele mesmo podia se estornar sem devolver a peça.
-    is_admin = getattr(request.user, "role", None) == "admin" or request.user.is_staff
+    from core.permissions import is_platform_admin
+    is_admin = request.user.is_staff or is_platform_admin(request.user)
     is_seller = order.sub_orders.filter(seller__user=request.user).exists()
     if not (is_admin or is_seller):
         return Response({"detail": "Sem permissão para estornar este pedido."},
