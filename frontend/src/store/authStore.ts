@@ -17,6 +17,8 @@ export interface User {
   store_role?: "owner" | "manager" | "editor" | null;
   store_name?: string | null;
   store_slug?: string | null;
+  // Admin da plataforma (suporte Maldivas). Painel /admin só para quem tem isto.
+  is_platform_admin?: boolean;
   has_products?: boolean;
   is_seller?: boolean;
 

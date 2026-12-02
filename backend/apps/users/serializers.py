@@ -104,6 +104,8 @@ class UserProfileSerializer(serializers.ModelSerializer):
     store_role = serializers.SerializerMethodField()
     store_name = serializers.SerializerMethodField()
     store_slug = serializers.SerializerMethodField()
+    # Admin da PLATAFORMA (role=admin + is_staff). Dona/dono de loja nunca é.
+    is_platform_admin = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -112,10 +114,10 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "phone", "role", "full_name", "avatar_url", "has_store", "has_products",
             "is_seller", "efi_payee_code",
             "email_verified", "is_active", "date_joined",
-            "store_role", "store_name", "store_slug",
+            "store_role", "store_name", "store_slug", "is_platform_admin",
         ]
         read_only_fields = [
-            "store_role", "store_name", "store_slug",
+            "store_role", "store_name", "store_slug", "is_platform_admin",
             "id", "email", "person_type", "cpf_cnpj", "role",
             "has_store", "has_products", "is_seller", "efi_payee_code",
             "email_verified", "is_active", "date_joined",
@@ -151,6 +153,10 @@ class UserProfileSerializer(serializers.ModelSerializer):
         # Dado de recebimento: só a dona/dono enxerga.
         seller, role = get_store_access(obj)
         return seller.efi_payee_code if seller and role == "owner" else None
+
+    def get_is_platform_admin(self, obj):
+        from core.permissions import is_platform_admin
+        return is_platform_admin(obj)
 
     def get_store_role(self, obj):
         return get_store_access(obj)[1]

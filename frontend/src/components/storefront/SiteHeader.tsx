@@ -170,8 +170,8 @@ export function SiteHeader({ transparentOnTop = false }: { transparentOnTop?: bo
                 ) : !isSingleStore ? (
                   <Link href="/seller/onboarding" onClick={() => setMenuOpen(false)} className="block hover:text-atelie-clay">Venda seu artesanato</Link>
                 ) : null}
-                {user?.role === "admin" && (
-                  <Link href="/admin" onClick={() => setMenuOpen(false)} className="block hover:text-atelie-clay">Administração</Link>
+                {user?.is_platform_admin && (
+                  <Link href="/admin" onClick={() => setMenuOpen(false)} className="block hover:text-atelie-clay">Admin da plataforma</Link>
                 )}
                 {isAuthenticated && (
                   <button type="button" onClick={() => { logout(); setMenuOpen(false); }} className="block text-left hover:text-atelie-clay">
