@@ -13,6 +13,10 @@ export interface User {
   person_type?: "PF" | "PJ";
   avatar_url?: string | null;
   has_store?: boolean;
+  // Papel no painel da loja (própria ou como membro da equipe)
+  store_role?: "owner" | "manager" | "editor" | null;
+  store_name?: string | null;
+  store_slug?: string | null;
   has_products?: boolean;
   is_seller?: boolean;
 

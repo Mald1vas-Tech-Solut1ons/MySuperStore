@@ -7,6 +7,8 @@ from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
+from core.store_access import get_store, get_store_access
+
 User = get_user_model()
 
 
@@ -98,6 +100,10 @@ class UserProfileSerializer(serializers.ModelSerializer):
     is_seller = serializers.SerializerMethodField()
     efi_payee_code = serializers.SerializerMethodField()
     email_verified = serializers.SerializerMethodField()
+    # Loja que a pessoa opera no painel (própria ou como membro) e o papel dela.
+    store_role = serializers.SerializerMethodField()
+    store_name = serializers.SerializerMethodField()
+    store_slug = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -106,8 +112,10 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "phone", "role", "full_name", "avatar_url", "has_store", "has_products",
             "is_seller", "efi_payee_code",
             "email_verified", "is_active", "date_joined",
+            "store_role", "store_name", "store_slug",
         ]
         read_only_fields = [
+            "store_role", "store_name", "store_slug",
             "id", "email", "person_type", "cpf_cnpj", "role",
             "has_store", "has_products", "is_seller", "efi_payee_code",
             "email_verified", "is_active", "date_joined",
@@ -127,21 +135,33 @@ class UserProfileSerializer(serializers.ModelSerializer):
         return None
 
     def get_has_store(self, obj):
-        """True se o usuário é vendedor com loja aprovada."""
-        seller = getattr(obj, "seller_profile", None)
+        """True se o usuário opera (dono ou membro) uma loja aprovada."""
+        seller = get_store(obj)
         return bool(seller and seller.status == "approved")
 
     def get_has_products(self, obj):
-        """True se a loja do vendedor já possui ao menos um produto."""
-        seller = getattr(obj, "seller_profile", None)
+        """True se a loja operada já possui ao menos um produto."""
+        seller = get_store(obj)
         return bool(seller and seller.products.exists())
 
     def get_is_seller(self, obj):
-        return obj.role == "seller" or hasattr(obj, "seller_profile")
+        return obj.role == "seller" or get_store(obj) is not None
 
     def get_efi_payee_code(self, obj):
-        seller = getattr(obj, "seller_profile", None)
-        return seller.efi_payee_code if seller else None
+        # Dado de recebimento: só a dona/dono enxerga.
+        seller, role = get_store_access(obj)
+        return seller.efi_payee_code if seller and role == "owner" else None
+
+    def get_store_role(self, obj):
+        return get_store_access(obj)[1]
+
+    def get_store_name(self, obj):
+        seller = get_store(obj)
+        return seller.store_name if seller else None
+
+    def get_store_slug(self, obj):
+        seller = get_store(obj)
+        return seller.slug if seller else None
 
 
 class UserProfileUpdateSerializer(serializers.ModelSerializer):

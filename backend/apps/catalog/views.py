@@ -7,6 +7,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from .filters import ProductFilter
+from core.store_access import get_store
 from .models import Banner, Category, Product, ProductImage, ProductVariant, ReviewRating, Brand, Wishlist
 from .serializers import (
     BannerSerializer,
@@ -200,7 +201,7 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
         Lojista ativa ou desativa oferta relampago no proprio produto.
         Envie promotional_price=null para cancelar a promocao.
         """
-        if not request.user.is_authenticated or not hasattr(request.user, "seller_profile"):
+        if not request.user.is_authenticated or get_store(request.user) is None:
             return Response(
                 {"detail": "Apenas lojistas podem criar promocoes."},
                 status=status.HTTP_403_FORBIDDEN,
@@ -209,7 +210,7 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
         # Busca sem filtro de disponibilidade -- lojista pode promover rascunhos
         try:
             product = Product.objects.get(
-                slug=slug, seller=request.user.seller_profile
+                slug=slug, seller=get_store(request.user)
             )
         except Product.DoesNotExist:
             return Response(
@@ -286,6 +287,14 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
 class BannerViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Banner.objects.filter(active=True).order_by("order")
     serializer_class = BannerSerializer
+
+    def get_queryset(self):
+        # ?seller=<slug> traz só os banners daquela loja (vitrine da loja).
+        qs = super().get_queryset()
+        slug = self.request.query_params.get("seller")
+        if slug:
+            qs = qs.filter(seller__slug=slug)
+        return qs.order_by("order", "-created_at")
     permission_classes = [permissions.AllowAny]
 
 

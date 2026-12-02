@@ -155,6 +155,19 @@ class SellerDashboardSerializer(serializers.ModelSerializer):
             "total_orders", "pending_payout",
         ]
 
+    OWNER_ONLY_FIELDS = ("efi_payee_code", "pix_key", "pending_payout", "commission_rate")
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        # Dados de recebimento/financeiros: só a dona/dono vê; gerente e editor não.
+        request = self.context.get("request")
+        if request is not None:
+            from core.store_access import get_store_role
+            if get_store_role(request.user) != "owner":
+                for f in self.OWNER_ONLY_FIELDS:
+                    data.pop(f, None)
+        return data
+
     def get_presentation_video_url(self, obj):
         request = self.context.get("request")
         if obj.presentation_video and request:

@@ -142,6 +142,30 @@ export const sellerApi = {
   apply: (data: { store_name: string; description: string; pix_key?: string; efi_payee_code?: string; origin_cep?: string; cpf_cnpj?: string; person_type?: string; main_category?: string; }) =>
     api.post("/sellers/apply/", data),
 
+  // Banners da home da loja (dona, gerente, editor)
+  banners: {
+    list: () => api.get("/sellers/me/banners/"),
+    create: (fd: FormData) => api.post("/sellers/me/banners/", fd, { headers: { "Content-Type": "multipart/form-data" } }),
+    update: (id: number | string, data: FormData | Record<string, unknown>) =>
+      api.patch(`/sellers/me/banners/${id}/`, data,
+        data instanceof FormData ? { headers: { "Content-Type": "multipart/form-data" } } : undefined),
+    remove: (id: number | string) => api.delete(`/sellers/me/banners/${id}/`),
+  },
+  // Cupons da loja (dona e gerente)
+  coupons: {
+    list: () => api.get("/sellers/me/coupons/"),
+    create: (data: Record<string, unknown>) => api.post("/sellers/me/coupons/", data),
+    update: (id: string, data: Record<string, unknown>) => api.patch(`/sellers/me/coupons/${id}/`, data),
+    remove: (id: string) => api.delete(`/sellers/me/coupons/${id}/`),
+  },
+  // Equipe: quem administra a loja (só a dona/dono altera)
+  members: {
+    list: () => api.get("/sellers/me/members/"),
+    add: (email: string, role: "manager" | "editor") => api.post("/sellers/me/members/", { email, role }),
+    update: (id: string, role: "manager" | "editor") => api.patch(`/sellers/me/members/${id}/`, { role }),
+    remove: (id: string) => api.delete(`/sellers/me/members/${id}/`),
+  },
+
 };
 
 export const ordersApi = {
