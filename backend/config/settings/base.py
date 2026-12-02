@@ -264,6 +264,8 @@ GEMINI_MODELS = env.list("GEMINI_MODELS", default=["gemini-flash-latest", "gemin
 BACKEND_PUBLIC_URL = env("BACKEND_PUBLIC_URL", default="http://localhost:8000")
 REST_FRAMEWORK.setdefault("DEFAULT_THROTTLE_RATES", {})["assistant"] = env("ASSISTANT_RATE", default="12/min")
 REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["password_reset"] = env("PASSWORD_RESET_RATE", default="5/hour")
+# Cadastro público dispara e-mail (SMTP da plataforma): limita abuso/spam por IP.
+REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["register"] = env("REGISTER_RATE", default="10/hour")
 # Link de nova senha vale 2 horas (e morre assim que a senha muda).
 PASSWORD_RESET_TIMEOUT = 60 * 60 * 2
 # Frete grátis (pago pela loja) quando os produtos, já com desconto, somam ao menos isto.

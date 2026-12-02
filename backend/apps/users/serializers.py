@@ -18,7 +18,9 @@ class UserRegisterSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ["email", "person_type", "cpf_cnpj", "first_name", "last_name", "phone", "role", "password", "password_confirm"]
+        fields = ["email", "person_type", "cpf_cnpj", "first_name", "last_name", "phone", "password", "password_confirm"]
+        # "role" NÃO é gravável aqui: cadastro público sempre nasce "customer".
+        # Vira "seller" só ao abrir loja (SellerApplySerializer); "admin" só por comando.
 
     def validate_cpf_cnpj(self, value):
         if value and User.objects.filter(cpf_cnpj=value).exists():
@@ -48,7 +50,10 @@ class UserRegisterSerializer(serializers.ModelSerializer):
         return data
 
     def create(self, validated_data):
-        user = User.objects.create_user(**validated_data)
+        # Defesa em profundidade: descarta qualquer flag de privilégio que chegue aqui.
+        for key in ("role", "is_staff", "is_superuser", "is_active", "email_verified_at"):
+            validated_data.pop(key, None)
+        user = User.objects.create_user(role="customer", **validated_data)
         # Em dev: ativa e verifica automaticamente
         # Em prod: descomente/mantenha o envio de e-mail de verificação real
         from django.conf import settings

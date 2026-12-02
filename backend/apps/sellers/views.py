@@ -6,7 +6,7 @@ from rest_framework import generics, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from core.permissions import IsApprovedSeller, IsSeller
+from core.permissions import is_platform_admin, IsApprovedSeller, IsSeller
 
 from .models import Seller
 from .serializers import (
@@ -42,7 +42,7 @@ class SellerApplyView(generics.CreateAPIView):
     def create(self, request, *args, **kwargs):
         # Loja própria (STORE_MODE=single): não há cadastro público de lojista;
         # lojas novas só nascem pela equipe (staff/admin ou bootstrap_store).
-        if settings.STORE_MODE == "single" and not (request.user.is_staff or request.user.role == "admin"):
+        if settings.STORE_MODE == "single" and not (request.user.is_staff or is_platform_admin(request.user)):
             return Response(
                 {"detail": "Esta loja não aceita novos vendedores.", "code": "single_store"},
                 status=status.HTTP_403_FORBIDDEN,

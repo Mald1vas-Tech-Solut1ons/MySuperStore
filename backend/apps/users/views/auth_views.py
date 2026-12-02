@@ -17,6 +17,11 @@ class RegisterView(generics.CreateAPIView):
     """POST /api/v1/auth/register/ — cria conta e retorna tokens."""
     serializer_class = UserRegisterSerializer
     permission_classes = [AllowAny]
+    throttle_scope = "register"
+
+    def get_throttles(self):
+        from rest_framework.throttling import ScopedRateThrottle
+        return [ScopedRateThrottle()]
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -152,7 +157,9 @@ class GoogleLoginView(APIView):
 
     def post(self, request):
         token = request.data.get("token")
-        role = request.data.get("role", "customer") # se vier do registro seller, vem "seller"
+        # Conta criada pelo Google nasce sempre "customer"; o papel enviado pelo
+        # cliente é ignorado (vira "seller" só ao abrir loja; "admin" nunca por aqui).
+        role = "customer"
         
         if not token:
             return Response({"detail": "Token não fornecido."}, status=status.HTTP_400_BAD_REQUEST)
@@ -209,10 +216,12 @@ class GoogleLoginView(APIView):
                 status=status.HTTP_200_OK,
             )
 
-        except ValueError as e:
-            return Response({"detail": f"Token do Google inválido. ({str(e)})"}, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
-            return Response({"detail": f"Erro interno: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        except ValueError:
+            return Response({"detail": "Token do Google inválido."}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("Falha no login Google")
+            return Response({"detail": "Erro interno."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class PasswordResetRequestView(APIView):
