@@ -48,7 +48,7 @@ echo ============================================================
 echo   Setup concluido!
 echo   Credenciais do admin:
 echo     Email: admin@mysuperstore.com
-echo     Senha: admin123
+echo     Senha: veja a saida do seed_data acima
 echo.
 echo   Subindo todos os servicos com make dev...
 echo   API estara em: http://localhost:8000

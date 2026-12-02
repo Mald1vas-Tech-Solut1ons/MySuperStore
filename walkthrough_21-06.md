@@ -18,26 +18,9 @@ O seu banco de dados local foi resetado e reconstruído com **dados premium e ul
 - **Ecossistema Vivo**: Cupons, avaliações positivas de compradores, e um histórico completo com 12 pedidos complexos (multilojas) totalizando mais de R$ 70.000 em GMV gerados.
 - **Suporte Humanizado**: Criação de um chat simulado com troca de mensagens realistas entre o comprador e a Nike sobre o tamanho de um tênis.
 
-## Credenciais Prontas
+## Credenciais
 
-**Painel SuperAdmin (Ciência de Dados e Aprovação de Lojistas)**:
-- E-mail: `rafaelmaldivas@gmail.com`
-- Senha: `Mald1v@$`
-
-**Comprador Fiel (Meu Universo e Histórico de Compras)**:
-- E-mail: `demo@mysuperstore.com`
-- Senha: `password123`
-
-**Lojista Parceiro (Painel Seller e Chats)**:
-- E-mail: `loja@nike.com`
-- Senha: `password123`
-
-## Próximo Passo: Executando na Nuvem
-
-Como não tenho a chave SSH da sua hospedagem na nuvem, para disparar essa mesma configuração na sua API de Produção (Railway, por exemplo), você só precisa abrir o console/terminal da nuvem e digitar:
-
-```bash
-python seed_master.py
-```
-
-Pronto. O seu projeto agora é uma máquina profissional de conversão e demonstração. Que o seu "Meu Universo" e suas reuniões sejam um sucesso absoluto.
+> **Removido em 02/12/2026.** Este roteiro listava senhas fixas e mandava rodar o
+> seed em produção, o que não é seguro. O script
+> `seed_master.py` foi apagado. Para dados de demonstração **locais**, use
+> `python manage.py seed_demo` (senha aleatória, bloqueado fora de `DEBUG`).

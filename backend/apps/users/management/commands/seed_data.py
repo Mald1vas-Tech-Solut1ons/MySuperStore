@@ -20,6 +20,10 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         from apps.sellers.models import Seller, SellerStatus
+        from core.seed_safety import ensure_not_production, seed_password
+
+        ensure_not_production()
+        password = seed_password()
 
         # ── Admin ─────────────────────────────────────────────────────────────
         admin, created = User.objects.get_or_create(
@@ -34,9 +38,9 @@ class Command(BaseCommand):
             },
         )
         if created:
-            admin.set_password("admin123")
+            admin.set_password(password)
             admin.save(update_fields=["password"])
-            self.stdout.write(self.style.SUCCESS("✓ Admin criado: admin@mysuperstore.com / admin123"))
+            self.stdout.write(self.style.SUCCESS(f"✓ Admin criado: admin@mysuperstore.com / {password}  (só neste ambiente local)"))
         else:
             self.stdout.write("  Admin já existe.")
 

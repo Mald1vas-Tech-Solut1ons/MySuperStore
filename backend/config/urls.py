@@ -18,10 +18,6 @@ def health(request):
 
 urlpatterns = [
     path("api/health/", health, name="health"),
-    path("admin/", admin.site.urls),
-    # OpenAPI docs
-    path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
-    path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
     # API v1
     path("api/v1/auth/", include("apps.users.urls.auth")),
     path("api/v1/users/", include("apps.users.urls.users")),
@@ -34,6 +30,17 @@ urlpatterns = [
     path("api/v1/admin/", include("apps.admin_api.urls")),
     path("api/v1/crm/", include("apps.crm.urls")),
 ]
+
+# Painel Django e documentação da API: desligados em produção por padrão
+# (ver DJANGO_ADMIN_ENABLED / API_DOCS_ENABLED em config/settings/base.py).
+if settings.DJANGO_ADMIN_ENABLED:
+    urlpatterns += [path(settings.DJANGO_ADMIN_PATH, admin.site.urls)]
+
+if settings.API_DOCS_ENABLED:
+    urlpatterns += [
+        path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
+        path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
+    ]
 
 if settings.DEBUG:
     import debug_toolbar

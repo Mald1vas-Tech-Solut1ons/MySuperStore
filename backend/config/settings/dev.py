@@ -1,6 +1,8 @@
 from .base import *  # noqa: F401, F403
 
 DEBUG = True
+DJANGO_ADMIN_ENABLED = True
+API_DOCS_ENABLED = True
 
 INSTALLED_APPS += ["debug_toolbar"]  # noqa: F405
 
