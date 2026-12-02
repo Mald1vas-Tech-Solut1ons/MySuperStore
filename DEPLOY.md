@@ -170,6 +170,21 @@ sudo -E docker compose restart api worker beat
 
 Saúde: `GET /api/health/` (checa o banco; 503 se estiver fora).
 
+### 4.1 Superfícies desligadas em produção
+
+O painel Django (`/admin/`) e a documentação da API (`/api/schema/`, `/api/docs/`) **não são publicados em produção**. A administração do dia a dia é feita no `/admin` do site (Next.js), que usa a API autenticada e exige admin da plataforma (`role=admin` + `is_staff`).
+
+Para ligar temporariamente, em `~/mysuperstore/shared/.env.prod`:
+
+| Variável | Efeito |
+|---|---|
+| `DJANGO_ADMIN_ENABLED=1` | publica o painel Django em `DJANGO_ADMIN_PATH` (use um caminho não óbvio, ex. `painel-<aleatório>/`) |
+| `API_DOCS_ENABLED=1` | publica `/api/schema/` e `/api/docs/` |
+
+O `env_file` só é relido quando o container é recriado (`docker compose up -d api`). Desligue de novo ao terminar. Para tarefas pontuais, prefira `manage.py shell` via SSH (seção acima).
+
+Seeds (`seed_data`, `seed_demo`) **recusam rodar fora de `DEBUG`** e não têm senha fixa: nunca rode seed em produção.
+
 > **Nunca** usar `docker compose down -v` — apaga os volumes (Postgres, Redis, certificados TLS).
 
 ## 5. Backup e restauração

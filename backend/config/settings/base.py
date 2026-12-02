@@ -13,6 +13,14 @@ if _env_file.exists():
 
 SECRET_KEY = env("DJANGO_SECRET_KEY")
 DEBUG = env.bool("DJANGO_DEBUG", default=False)
+
+# Superfícies que não precisam ficar na internet em produção (ligue só quando precisar):
+#   DJANGO_ADMIN_ENABLED=1  -> painel Django em DJANGO_ADMIN_PATH (use um caminho não óbvio)
+#   API_DOCS_ENABLED=1      -> /api/schema/ e /api/docs/ (Swagger)
+# O painel de administração do dia a dia é o /admin do site (Next.js), via API autenticada.
+DJANGO_ADMIN_ENABLED = env.bool("DJANGO_ADMIN_ENABLED", default=DEBUG)
+DJANGO_ADMIN_PATH = env("DJANGO_ADMIN_PATH", default="admin/").strip("/") + "/"
+API_DOCS_ENABLED = env.bool("API_DOCS_ENABLED", default=DEBUG)
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=[])
 
 DJANGO_APPS = [

@@ -112,6 +112,11 @@ class Command(BaseCommand):
                             help="Armazena URL externa diretamente (sem download, ideal para producao)")
 
     def handle(self, *args, **options):
+        from core.seed_safety import ensure_not_production, seed_password
+
+        ensure_not_production()
+        # Senha única das contas de demonstração: SEED_PASSWORD ou aleatória (nunca fixa no código).
+        self.password = seed_password()
         self.skip_images = options["skip_images"]
         self.external_images = options.get("external_images", False)
 
@@ -171,7 +176,7 @@ class Command(BaseCommand):
                           is_active=True, is_staff=True, is_superuser=True),
         )
         if created:
-            user.set_password("admin123")
+            user.set_password(self.password)
             user.save()
         Seller.objects.get_or_create(
             user=user,
@@ -193,7 +198,7 @@ class Command(BaseCommand):
                               phone=s["phone"], role="seller", is_active=True),
             )
             if created:
-                user.set_password("seller123")
+                user.set_password(self.password)
                 user.save()
             seller, _ = Seller.objects.get_or_create(
                 user=user,
@@ -214,7 +219,7 @@ class Command(BaseCommand):
                               phone=c["phone"], role="customer", is_active=True),
             )
             if created:
-                user.set_password("cliente123")
+                user.set_password(self.password)
                 user.save()
                 Address.objects.create(
                     user=user, label="Casa",
@@ -536,8 +541,9 @@ class Command(BaseCommand):
         self.stdout.write(f"  Banners:      {Banner.objects.count()}")
         self.stdout.write(self.style.SUCCESS("=" * 52))
         self.stdout.write(self.style.SUCCESS("\n  CREDENCIAIS:"))
-        self.stdout.write("  Admin:     admin@mysuperstore.com    / admin123")
-        self.stdout.write("  Vendedor:  tech_seller@mysuperstore.com / seller123")
-        self.stdout.write("  Cliente:   joao.silva@gmail.com      / cliente123")
+        self.stdout.write(f"  Senha das contas novas: {self.password}  (defina SEED_PASSWORD para fixar)")
+        self.stdout.write("  Admin:     admin@mysuperstore.com")
+        self.stdout.write("  Vendedor:  tech_seller@mysuperstore.com")
+        self.stdout.write("  Cliente:   joao.silva@gmail.com")
         self.stdout.write(self.style.SUCCESS("=" * 52 + "\n"))
 

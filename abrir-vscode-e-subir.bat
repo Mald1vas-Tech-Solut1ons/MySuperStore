@@ -27,7 +27,7 @@ echo   API Swagger:   http://localhost:8000/api/docs/
 echo   Django Admin:  http://localhost:8000/admin/
 echo   Frontend:      http://localhost:3000  (se rodar npm run dev)
 echo.
-echo   Admin: admin@mysuperstore.com / admin123
+echo   Admin: admin@mysuperstore.com  (senha impressa pelo seed_data)
 echo ============================================================
 echo.
 

@@ -210,11 +210,13 @@ npm run dev
 
 `python manage.py seed_demo` cria um marketplace completo: admin, vendedores, clientes, produtos com variantes/imagens/avaliações, promoções, banners, cupons e pedidos.
 
-| Papel | E-mail | Senha |
-|---|---|---|
-| Admin | `admin@mysuperstore.com` | `admin123` |
-| Vendedor | `tech_seller@mysuperstore.com` | `seller123` |
-| Cliente | `joao.silva@gmail.com` | `cliente123` |
+| Papel | E-mail |
+|---|---|
+| Admin | `admin@mysuperstore.com` |
+| Vendedor | `tech_seller@mysuperstore.com` |
+| Cliente | `joao.silva@gmail.com` |
+
+A senha das contas de demonstração **não fica no código**: o comando imprime uma senha aleatória ao final (ou use `SEED_PASSWORD=...` para fixar uma no seu ambiente local). Os seeds se recusam a rodar fora de `DEBUG`, para nunca criar contas de demonstração em produção.
 
 > Flags úteis: `--reset` (recria tudo) · `--skip-images` (mais rápido).
 
