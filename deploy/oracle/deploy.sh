@@ -50,6 +50,17 @@ sudo -E docker compose up -d $DEP_SVCS
 for svc in $DEP_SVCS; do wait_healthy "$svc"; done
 echo "==> Migrations"
 sudo -E docker compose run --rm -T --no-deps "$API_SVC" python manage.py migrate --noinput </dev/null
+echo "==> Broker do Celery"
+# Falha aqui aborta o deploy ANTES de recriar o worker: a stack antiga segue no ar
+# e um worker incompatível (ex.: kombu x redis) não entra em loop na VM.
+sudo -E docker compose run --rm -T --no-deps "$API_SVC" python -c '
+from config.celery import app
+conn = app.connection_for_write()
+conn.ensure_connection(max_retries=3)
+conn.default_channel
+conn.release()
+print("broker ok")
+' </dev/null
 echo "==> Subindo stack"
 sudo -E docker compose up -d --remove-orphans
 ln -sfn "$APP/releases/$RELEASE" "$APP/current"

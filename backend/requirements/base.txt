@@ -17,6 +17,9 @@ drf-spectacular==0.27.2
 
 # Async / tasks
 celery==5.4.0
+# kombu fixado: solto, o pip pegou o 5.7.0 (exige redis>=6.4) e o worker entrou em
+# loop de reinício em 02/12/2026, travando a VM que divide com o MercadinhoSys.
+kombu==5.4.2
 django-celery-beat==2.7.0
 redis==5.2.1
 channels==4.1.0

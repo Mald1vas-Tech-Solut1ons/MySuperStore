@@ -47,11 +47,13 @@ services:
     <<: *backend
     command: celery -A config worker -l info --concurrency 2
     mem_limit: 768m
+    restart: on-failure:5
 
   beat:
     <<: *backend
     command: celery -A config beat -l info -s /tmp/celerybeat-schedule
     mem_limit: 256m
+    restart: on-failure:5
 
   redis:
     image: redis:7-alpine
