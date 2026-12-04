@@ -56,6 +56,10 @@ services:
     container_name: mysuperstore-worker
     command: celery -A config worker -B --pool=solo -l info -s /tmp/celerybeat-schedule
     mem_limit: 320m
+    # A VM é dividida com o MercadinhoSys: um worker quebrado não pode reiniciar
+    # sem fim (4.536 vezes em 02-03/12/2026) nem passar de meia vCPU.
+    restart: on-failure:5
+    cpus: 0.5
 
   mss-redis:
     image: redis:7-alpine
