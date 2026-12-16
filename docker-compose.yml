@@ -12,12 +12,15 @@ services:
       - "8000:8000"
     environment:
       DJANGO_SETTINGS_MODULE: config.settings.dev
+      # Banco local sempre: vale mais que qualquer DATABASE_URL do .env.
+      DATABASE_URL: &local_db postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-mysuperstore}
     env_file:
       - .env
     depends_on:
       redis:
         condition: service_started
-      # postgres removido — usando Neon (DATABASE_URL no .env)
+      postgres:
+        condition: service_healthy
 
   frontend:
     build: ./frontend
@@ -41,6 +44,8 @@ services:
       - ./backend:/app
       - ./media:/app/media
       - ./SuperStore/Documents:/app/SuperStore/Documents:ro
+    environment:
+      DATABASE_URL: *local_db
     env_file:
       - .env
     depends_on:
@@ -51,27 +56,29 @@ services:
     command: celery -A config beat -l info -s /tmp/celerybeat-schedule
     volumes:
       - ./backend:/app
+    environment:
+      DATABASE_URL: *local_db
     env_file:
       - .env
     depends_on:
       - api
 
-  # postgres comentado — usando Neon via DATABASE_URL no .env
-  # postgres:
-  #   image: postgres:16-alpine
-  #   volumes:
-  #     - postgres_data:/var/lib/postgresql/data
-  #   environment:
-  #     POSTGRES_DB: ${POSTGRES_DB:-mysuperstore}
-  #     POSTGRES_USER: ${POSTGRES_USER:-postgres}
-  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-  #   ports:
-  #     - "5433:5432"  # 5433 externo para não conflitar com outras instâncias
-  #   healthcheck:
-  #     test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
-  #     interval: 5s
-  #     timeout: 5s
-  #     retries: 5
+  # Postgres local de desenvolvimento. Produção roda na Oracle; o Neon não é mais usado.
+  postgres:
+    image: postgres:16-alpine
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-mysuperstore}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "5433:5432"  # 5433 externo para não conflitar com outras instâncias
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
   redis:
     image: redis:7-alpine
@@ -89,5 +96,5 @@ services:
       MEILI_ENV: development
 
 volumes:
-  # postgres_data: # comentado — usando Neon
+  postgres_data:
   meilisearch_data:
