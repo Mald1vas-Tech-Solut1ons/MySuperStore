@@ -11,9 +11,12 @@ mkdir -p "$BACKUP_DIR"
 out="$BACKUP_DIR/mysuperstore-$(date +%Y%m%d-%H%M%S).dump"
 
 if [ -f "$APP_DIR/shared/pg.env" ]; then
-  # Modo Micro: banco no Postgres da VM privada, via túnel 172.18.0.1:15432
+  # Modo Micro: Postgres da VM do banco. Na própria VM do banco o pg.env define
+  # PGHOST=mss-postgres e PGPORT=5432; sem eles, o túnel antigo 172.18.0.1:15432.
+  pg_host=$(sed -n 's/^PGHOST=//p' "$APP_DIR/shared/pg.env" | tr -d '\r')
+  pg_port=$(sed -n 's/^PGPORT=//p' "$APP_DIR/shared/pg.env" | tr -d '\r')
   PG=(sudo docker run --rm -i --network oracle_default --env-file "$APP_DIR/shared/pg.env" postgres:18-alpine)
-  "${PG[@]}" pg_dump -h 172.18.0.1 -p 15432 -U mysuperstore -d mysuperstore -Fc > "$out.tmp"
+  "${PG[@]}" pg_dump -h "${pg_host:-172.18.0.1}" -p "${pg_port:-15432}" -U mysuperstore -d mysuperstore -Fc > "$out.tmp"
   check() { "${PG[@]}" pg_restore --list; }
 else
   cid=$(sudo docker compose -p mysuperstore ps -q postgres)

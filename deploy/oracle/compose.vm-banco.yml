@@ -1,0 +1,7 @@
+# VM do banco (privada 10.0.0.84): API e worker ao lado do Postgres.
+# A API publica só no loopback; o Caddy da VM pública chega por túnel SSH
+# (mysuperstore-api-tunnel.service: 172.18.0.1:18000 -> 127.0.0.1:8000).
+services:
+  mss-api:
+    ports:
+      - "127.0.0.1:8000:8000"
