@@ -8,10 +8,18 @@ A A1.Flex (ARM grátis) não pôde ser criada: São Paulo sem capacidade (`Out o
 
 | VM | Endereço | Hospeda |
 | --- | --- | --- |
-| `mercadinhosys-prod` | 144.22.151.18 (pública) | MySuperStore (API/worker/Redis), MercadinhoSys, maldivas-leads, Caddy |
-| `mercadinhosys-db-candidate` | 10.0.0.84 (privada, sem internet) | Postgres 15 do MercadinhoSys + banco/role `mysuperstore` |
+| `mercadinhosys-prod` | 144.22.151.18 (pública) | MercadinhoSys, maldivas-leads, Caddy (porta de entrada da API do MySuperStore) |
+| `mercadinhosys-db-candidate` | 10.0.0.84 (privada) / 159.112.189.90 (IP público efêmero, só saída e SSH) | MySuperStore (API/worker/Redis) + Postgres 15 com o banco/role `mysuperstore` |
 
-Containers na VM pública (`deploy/oracle/compose.micro.yml`, rede externa `oracle_default`; prefixo `mss-` para não colidir com os aliases `api`/`redis`/`postgres` do MercadinhoSys):
+**Desde 16/12/2026 a API, o worker e o Redis rodam na VM do banco**, ao lado do Postgres: a VM pública (1 GB) ficava sem memória com MercadinhoSys + MySuperStore juntos e as duas aplicações ficavam lentas. Na VM do banco:
+
+- `compose.micro.yml` + `compose.vm-banco.yml` (`COMPOSE_FILE=compose.micro.yml:compose.vm-banco.yml` no `deploy.env`). O override publica a API só em `127.0.0.1:8000`.
+- Rede `oracle_default` criada na própria VM; o container do Postgres (`mercadinhosys-db-postgres`) está ligado a ela com o alias `mss-postgres`. `DATABASE_URL` aponta para `mss-postgres:5432`; `pg.env` tem `PGHOST=mss-postgres` e `PGPORT=5432` para o backup.
+- O Caddy da VM pública chega na API pelo túnel `mysuperstore-api-tunnel.service` (VM pública, `172.18.0.1:18000 → 127.0.0.1:8000` na VM do banco, mesmo usuário restrito `db-tunnel`; `PermitOpen 127.0.0.1:5432 127.0.0.1:8000` em `/etc/ssh/sshd_config.d/60-mercadinhosys-db-tunnel.conf`). Caddyfile: `reverse_proxy 172.18.0.1:18000`.
+- Deploy automático: `ORACLE_HOST=159.112.189.90` e `ORACLE_KNOWN_HOSTS` com as chaves dessa VM (ambiente `production`). O IP é efêmero: se a VM for parada e religada pela Oracle e o IP mudar, atualize os dois.
+- Swap de 2 GB em `/swapfile`. Rollback para a VM pública: containers antigos parados (`restart=no`) em `~/mysuperstore` na 144.22.151.18; `docker start mysuperstore-redis mysuperstore-api`, voltar o Caddyfile do backup em `~/mysuperstore/shared/backups`, parar o worker de uma VM antes de ligar o da outra (beat duplicado).
+
+Containers (`deploy/oracle/compose.micro.yml`; prefixo `mss-` para não colidir com os aliases `api`/`redis`/`postgres` do MercadinhoSys):
 
 | Container | Descrição | Limite |
 | --- | --- | --- |
