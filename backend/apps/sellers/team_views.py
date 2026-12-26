@@ -72,7 +72,11 @@ class StoreBannerViewSet(viewsets.ModelViewSet):
         return Banner.objects.filter(seller=get_store(self.request.user)).order_by("order", "-created_at")
 
     def perform_create(self, serializer):
-        serializer.save(seller=get_store(self.request.user))
+        extra = {}
+        if "active" not in self.request.data:
+            # Envio de formulário sem o campo vira False no DRF e o banner nascia escondido.
+            extra["active"] = True
+        serializer.save(seller=get_store(self.request.user), **extra)
 
 
 # -- Cupons --------------------------------------------------------------------

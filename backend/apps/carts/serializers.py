@@ -47,9 +47,11 @@ class AddToCartSerializer(serializers.Serializer):
 
     def validate_variant_id(self, value):
         try:
-            variant = ProductVariant.objects.get(id=value, is_active=True)
+            variant = ProductVariant.objects.select_related("product__seller").get(id=value, is_active=True)
         except ProductVariant.DoesNotExist:
             raise serializers.ValidationError("Variante do produto não encontrada ou inativa.")
+        if not variant.is_purchasable:
+            raise serializers.ValidationError("Este produto não está mais à venda.")
         return value
 
     def validate(self, data):

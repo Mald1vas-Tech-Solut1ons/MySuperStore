@@ -1,5 +1,4 @@
 from django.urls import path
-from rest_framework_simplejwt.views import TokenRefreshView
 
 from apps.users.views.auth_views import (
     PasswordResetConfirmView,
@@ -7,6 +6,7 @@ from apps.users.views.auth_views import (
     ChangePasswordView,
     LoginView,
     LogoutView,
+    RefreshView,
     RegisterView,
     GoogleLoginView,
     VerifyEmailView,
@@ -18,7 +18,7 @@ urlpatterns = [
     path("login/", LoginView.as_view(), name="auth-login"),
     path("google/", GoogleLoginView.as_view(), name="auth-google"),
     path("logout/", LogoutView.as_view(), name="auth-logout"),
-    path("token/refresh/", TokenRefreshView.as_view(), name="auth-token-refresh"),
+    path("token/refresh/", RefreshView.as_view(), name="auth-token-refresh"),
     path("change-password/", ChangePasswordView.as_view(), name="auth-change-password"),
     path("password-reset/", PasswordResetRequestView.as_view(), name="auth-password-reset"),
     path("password-reset/confirm/", PasswordResetConfirmView.as_view(), name="auth-password-reset-confirm"),

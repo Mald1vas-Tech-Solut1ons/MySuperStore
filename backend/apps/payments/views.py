@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
@@ -12,6 +14,7 @@ logger = logging.getLogger(__name__)
 from apps.orders.models import Order, OrderStatus
 from .models import Payment, PaymentMethod, PaymentStatus
 from .processing import (
+    cancel_unpaid_order,
     dispatch_post_payment_tasks,
     process_successful_payment,
     restore_stock,
@@ -55,38 +58,49 @@ def process_payment_view(request):
     order = Order.objects.get(id=serializer.validated_data["order_id"])
     method = serializer.validated_data["payment_method"]
 
-    payment, _ = Payment.objects.get_or_create(
-        order=order,
-        defaults={"method": method, "amount": order.total, "status": PaymentStatus.PENDING},
-    )
-    payment.method = method
-    payment.amount = order.total
-    payment.status = PaymentStatus.PENDING
-    payment.save()
+    is_card = method in (PaymentMethod.CREDIT_CARD, PaymentMethod.DEBIT_CARD)
+    with transaction.atomic():
+        # Trava o pedido: dois cliques em "pagar" não podem virar duas cobranças no cartão.
+        order = Order.objects.select_for_update().get(pk=order.pk)
+        if order.status != OrderStatus.PENDING:
+            return Response({"detail": "Este pedido não está mais aguardando pagamento."},
+                            status=status.HTTP_409_CONFLICT)
+        payment, _ = Payment.objects.get_or_create(
+            order=order,
+            defaults={"method": method, "amount": order.total, "status": PaymentStatus.PENDING},
+        )
+        if payment.status == PaymentStatus.IN_PROCESS and payment.updated_at > timezone.now() - timedelta(minutes=3):
+            return Response({"detail": "Seu pagamento já está sendo processado. Aguarde um instante."},
+                            status=status.HTTP_409_CONFLICT)
+        payment.method = method
+        payment.amount = order.total
+        payment.status = PaymentStatus.IN_PROCESS if is_card else PaymentStatus.PENDING
+        payment.save()
 
     if method == PaymentMethod.PIX:
         if EfiPixService.is_configured():
             try:
                 txid, copia_cola, qr_base64 = EfiPixService.create_charge(order)
-                payment.efi_txid = txid
-                payment.pix_qr_code = copia_cola
-                payment.pix_qr_code_base64 = qr_base64
-                payment.raw_response = {"provider": "efi", "txid": txid}
-                payment.save()
             except Exception as exc:
                 logger.error("Falha ao criar cobrança PIX no Efí: %s", exc)
-                # Fallback
-                copia_cola, qr_base64 = PixService.generate_brcode(order)
-                payment.pix_qr_code = copia_cola
-                payment.pix_qr_code_base64 = qr_base64
-                payment.raw_response = {"provider": "local"}
-                payment.save()
-        else:
+                return Response(
+                    {"detail": "Não conseguimos gerar o Pix agora. Tente de novo em instantes ou pague com cartão."},
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
+            payment.efi_txid = txid
+            payment.raw_response = {"provider": "efi", "txid": txid}
+        elif settings.ALLOW_MOCK_INTEGRATIONS:
             copia_cola, qr_base64 = PixService.generate_brcode(order)
-            payment.pix_qr_code = copia_cola
-            payment.pix_qr_code_base64 = qr_base64
             payment.raw_response = {"provider": "local"}
-            payment.save()
+        else:
+            logger.error("Pix solicitado sem credenciais do Efí configuradas.")
+            return Response(
+                {"detail": "O pagamento por Pix está indisponível no momento. Pague com cartão."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        payment.pix_qr_code = copia_cola
+        payment.pix_qr_code_base64 = qr_base64
+        payment.save()
         try:
             from apps.users.notifications import notify_order_pending_customer
             notify_order_pending_customer(order)
@@ -95,7 +109,7 @@ def process_payment_view(request):
 
         return Response(PaymentSerializer(payment).data, status=status.HTTP_201_CREATED)
 
-    elif method in (PaymentMethod.CREDIT_CARD, PaymentMethod.DEBIT_CARD):
+    elif is_card:
         response = EfiCardService.create_card_charge(
             order=order,
             payment_token=serializer.validated_data["payment_token"],
@@ -122,6 +136,7 @@ def process_payment_view(request):
                 payment.refresh_from_db()
             else:
                 # "new"/"waiting"/"unpaid"/"identified": aguarda confirmação (notificação Efí).
+                payment.status = PaymentStatus.PENDING
                 payment.save()
 
             return Response(PaymentSerializer(payment).data, status=status.HTTP_201_CREATED)
@@ -226,7 +241,7 @@ def efi_webhook(request):
         if not txid:
             continue
         payment = Payment.objects.filter(efi_txid=txid, method=PaymentMethod.PIX).first()
-        if payment and payment.status != PaymentStatus.APPROVED:
+        if payment and payment.status not in (PaymentStatus.APPROVED, PaymentStatus.REFUNDED):
             try:
                 paid = Decimal(str(pix.get("valor", "0")))
             except InvalidOperation:
@@ -260,22 +275,16 @@ def cancel_payment_view(request, pk):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    with transaction.atomic():
-        # Para cartão, deveríamos tentar cancelar no Efi também caso tenha sido autorizado mas não liquidado
-        if payment.efi_charge_id and payment.method != PaymentMethod.PIX:
-            try:
-                EfiCardService.refund_charge(payment.efi_charge_id)
-            except Exception as e:
-                logger.warning(f"Não foi possível cancelar cobrança Efí {payment.efi_charge_id}: {e}")
-        
-        restore_stock(order)
-        payment.status = PaymentStatus.CANCELLED
-        payment.save(update_fields=["status", "updated_at"])
-        order.status = OrderStatus.CANCELLED
-        order.save(update_fields=["status", "updated_at"])
-        for sub in order.sub_orders.all():
-            sub.status = OrderStatus.CANCELLED
-            sub.save(update_fields=["status", "updated_at"])
+    if not cancel_unpaid_order(order):
+        return Response({"detail": "Este pedido acabou de mudar de status. Atualize a página."},
+                        status=status.HTTP_409_CONFLICT)
+    order.refresh_from_db()
+    # Cartão autorizado mas não liquidado: tenta cancelar a cobrança também no Efí.
+    if payment.efi_charge_id and payment.method != PaymentMethod.PIX:
+        try:
+            EfiCardService.refund_charge(payment.efi_charge_id)
+        except Exception as e:
+            logger.warning("Não foi possível cancelar cobrança Efí %s: %s", payment.efi_charge_id, e)
 
     return Response({"detail": "Pedido cancelado e estoque restaurado.",
                      "order_status": order.status})
@@ -302,6 +311,12 @@ def refund_payment_view(request, pk):
     from core.store_access import MANAGE_ROLES, get_store_access
     store, store_role = get_store_access(request.user)
     is_seller = bool(store and store_role in MANAGE_ROLES and order.sub_orders.filter(seller=store).exists())
+    if is_seller and not is_admin and order.sub_orders.exclude(seller=store).exists():
+        # O pagamento é um só: estornar tudo mexeria na venda das outras lojas.
+        return Response(
+            {"detail": "Este pedido tem itens de outras lojas. Estorne pela devolução do item ou fale com a plataforma."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
     if not (is_admin or is_seller):
         return Response({"detail": "Sem permissão para estornar este pedido."},
                         status=status.HTTP_403_FORBIDDEN)
@@ -315,7 +330,10 @@ def refund_payment_view(request, pk):
 
     if full_refund:
         with transaction.atomic():
-            restore_stock(order)
+            order = Order.objects.select_for_update().get(pk=order.pk)
+            # Pedido já cancelado devolveu o estoque no cancelamento.
+            if order.status != OrderStatus.CANCELLED:
+                restore_stock(order)
             order.status = OrderStatus.REFUNDED
             order.save(update_fields=["status", "updated_at"])
             for sub in order.sub_orders.all():

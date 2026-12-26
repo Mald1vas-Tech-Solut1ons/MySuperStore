@@ -191,6 +191,11 @@ class ProductVariant(models.Model):
         return f"{self.product.name} ({attrs})" if attrs else self.product.name
 
     @property
+    def is_purchasable(self):
+        """Mesma regra da vitrine: variante ativa, produto publicado e loja aprovada."""
+        return self.is_active and self.product.is_available and self.product.seller.status == "approved"
+
+    @property
     def effective_price(self):
         if self.product.is_on_sale:
             return self.product.promotional_price

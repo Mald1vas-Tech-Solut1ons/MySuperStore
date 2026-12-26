@@ -5,11 +5,16 @@ Efí e a simulação de PIX.
 Mantida fora de views.py/services.py para ser idempotente, testável e livre de
 dependências de request HTTP.
 """
+import logging
+
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 
 from apps.orders.models import Order, OrderStatus
 from .models import CommissionEntry, Payment, PaymentStatus, Payout, PayoutStatus
+
+logger = logging.getLogger(__name__)
 
 
 @transaction.atomic
@@ -19,17 +24,36 @@ def process_successful_payment(order: Order, raw_response: dict | None = None, c
     comissões, executa o split e cria os
     Payouts. Idempotente — chamadas repetidas para um pedido já confirmado são no-op.
 
-    Retorna True se processou agora, False se já estava confirmado.
+    Pedido cancelado que recebe o dinheiro depois (Pix pago no limite do prazo): só
+    volta a valer se o estoque ainda existir. Sem estoque, o pagamento fica aprovado
+    e o pedido continua cancelado, para a loja estornar.
+
+    Retorna True se processou agora, False se não havia o que confirmar.
     """
     # Bloqueia a linha do pedido para evitar corrida entre webhook e confirmação manual
     order = Order.objects.select_for_update().get(id=order.id)
-    if order.status == OrderStatus.CONFIRMED:
+    if order.status not in (OrderStatus.PENDING, OrderStatus.CANCELLED):
         return False
 
     raw_response = raw_response or {}
+    payment = Payment.objects.select_for_update().filter(order=order).first()
+
+    if order.status == OrderStatus.CANCELLED:
+        if payment and payment.status in (PaymentStatus.APPROVED, PaymentStatus.REFUNDED):
+            return False
+        if not reserve_stock(order):
+            if payment:
+                payment.status = PaymentStatus.APPROVED
+                payment.paid_at = timezone.now()
+                payment.efi_charge_id = charge_id or payment.efi_charge_id
+                payment.raw_response = raw_response or payment.raw_response
+                payment.save(update_fields=["status", "paid_at", "efi_charge_id", "raw_response", "updated_at"])
+            logger.error(
+                "Pedido %s pago depois de cancelado e sem estoque: precisa de estorno.", order.order_number
+            )
+            return False
 
     # 1. Pagamento
-    payment = Payment.objects.filter(order=order).first()
     if payment:
         payment.status = PaymentStatus.APPROVED
         payment.paid_at = timezone.now()
@@ -110,12 +134,12 @@ def settle_payout(payout: Payout) -> bool:
     Retorna True se liquidou agora; False se não havia o que fazer ou falhou
     (mantém PENDING para nova tentativa; o erro é logado).
     """
-    import logging
     from apps.payments.services import EfiPixService
 
-    logger = logging.getLogger(__name__)
-
     if payout.status == PayoutStatus.COMPLETED:
+        return False
+    if payout.sub_order.status in (OrderStatus.CANCELLED, OrderStatus.REFUNDED):
+        logger.warning("Repasse %s retido: a venda foi cancelada ou estornada.", payout.id)
         return False
     seller = payout.seller
     if seller and seller.receives_in_master:
@@ -187,8 +211,6 @@ def dispatch_post_payment_tasks(order: Order) -> None:
     from apps.orders.tasks import send_order_confirmation_email_task, send_seller_sale_notification_email_task
     from .tasks import dispatch_webhook_task
 
-    import logging
-    logger = logging.getLogger(__name__)
     try:
         # Executa sincronamente (chamando como função normal em vez de .delay)
         # para garantir a entrega caso o Celery não esteja rodando em produção.
@@ -212,13 +234,54 @@ def dispatch_post_payment_tasks(order: Order) -> None:
         logger.error(f"Falha ao liquidar repasses do pedido {order.id}: {e}")
 
 
+def reserve_stock(order: Order) -> bool:
+    """Reserva de novo todas as peças do pedido. Tudo ou nada: falta uma, nada muda."""
+    from apps.catalog.models import ProductVariant
+
+    class _OutOfStock(Exception):
+        pass
+
+    try:
+        with transaction.atomic():
+            for sub_order in order.sub_orders.all():
+                for item in sub_order.items.all():
+                    updated = item.variant_id and ProductVariant.objects.filter(
+                        id=item.variant_id, stock__gte=item.quantity
+                    ).update(stock=F("stock") - item.quantity)
+                    if not updated:
+                        raise _OutOfStock
+    except _OutOfStock:
+        return False
+    return True
+
+
+@transaction.atomic
+def cancel_unpaid_order(order: Order) -> bool:
+    """Cancela um pedido não pago: devolve o estoque e o uso do cupom. No-op se já mudou de status."""
+    order = Order.objects.select_for_update().get(pk=order.pk)
+    if order.status != OrderStatus.PENDING:
+        return False
+    restore_stock(order)
+    order.status = OrderStatus.CANCELLED
+    order.save(update_fields=["status", "updated_at"])
+    order.sub_orders.update(status=OrderStatus.CANCELLED, updated_at=timezone.now())
+    Payment.objects.filter(order=order).update(status=PaymentStatus.CANCELLED, updated_at=timezone.now())
+    if order.coupon_id:
+        from apps.orders.models import Coupon
+        Coupon.objects.filter(pk=order.coupon_id, current_uses__gt=0).update(current_uses=F("current_uses") - 1)
+    return True
+
+
 @transaction.atomic
 def restore_stock(order: Order) -> None:
     """Devolve ao estoque as quantidades de todos os itens do pedido (cancelamento/estorno)."""
     from apps.catalog.models import ProductVariant
 
     for sub_order in order.sub_orders.all():
-        for item in sub_order.items.all():
+        for item in sub_order.items.select_related("return_request"):
+            returned = getattr(item, "return_request", None)
+            if returned and returned.status == "refunded":
+                continue  # já voltou ao estoque na devolução do item
             if item.variant_id:
                 variant = ProductVariant.objects.select_for_update().get(id=item.variant_id)
                 variant.stock += item.quantity

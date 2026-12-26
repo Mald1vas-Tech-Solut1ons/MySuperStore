@@ -17,6 +17,9 @@ class Cart(models.Model):
     destination_cep = models.CharField(max_length=9, blank=True)
     # Formato: {"seller_id": {"id": 1, "company": "Correios", "name": "PAC", "price": "18.50", "delivery_time": 5}}
     selected_shipping = models.JSONField(default=dict, blank=True)
+    # Última cotação feita pelo servidor: {"seller_id": {"id da opção": {...opção}}}.
+    # A escolha do cliente só aponta para uma destas opções; o preço nunca vem do navegador.
+    shipping_quotes = models.JSONField(default=dict, blank=True)
     
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -39,26 +42,11 @@ class Cart(models.Model):
     @property
     def products_total(self):
         """Produtos já com o desconto do cupom (sem frete)."""
-        base_total = self.subtotal
-        if not self.coupon or not self.coupon.active:
-            return base_total
-            
-        discount = 0
-        if self.coupon.seller:
-            # Coupon only applies to items from this seller
-            seller_items_total = sum(item.subtotal for item in self.items.all() if item.variant.product.seller == self.coupon.seller)
-            if self.coupon.discount_percentage:
-                discount = seller_items_total * (self.coupon.discount_percentage / 100)
-            elif self.coupon.discount_amount:
-                discount = min(self.coupon.discount_amount, seller_items_total)
-        else:
-            # Global coupon
-            if self.coupon.discount_percentage:
-                discount = base_total * (self.coupon.discount_percentage / 100)
-            elif self.coupon.discount_amount:
-                discount = min(self.coupon.discount_amount, base_total)
-                
-        return max(base_total - discount, 0)
+        from apps.orders.pricing import coupon_discount
+        if not self.coupon_id:
+            return self.subtotal
+        items = list(self.items.select_related("variant__product"))
+        return sum(item.subtotal for item in items) - coupon_discount(self.coupon, items)
 
     @property
     def free_shipping(self):
@@ -92,6 +80,21 @@ class Cart(models.Model):
         """Frete cobrado do cliente: zero quando há frete grátis (a loja paga a etiqueta)."""
         from decimal import Decimal
         return Decimal("0.00") if self.free_shipping else self.quoted_shipping_total
+
+    def invalidate_shipping(self):
+        """A sacola mudou (peso, valor, lojas): a cotação antiga não vale mais."""
+        if self.selected_shipping or self.shipping_quotes:
+            self.selected_shipping = {}
+            self.shipping_quotes = {}
+            self.save(update_fields=["selected_shipping", "shipping_quotes", "updated_at"])
+
+    def sellers_missing_shipping(self):
+        """Ids das lojas da sacola que ainda não têm frete escolhido (só no modo de cotação)."""
+        from django.conf import settings
+        if settings.SHIPPING_MODE == "flat" or self.free_shipping:
+            return []
+        sellers = {str(s) for s in self.items.values_list("variant__product__seller_id", flat=True)}
+        return [s for s in sellers if s not in (self.selected_shipping or {})]
 
     @property
     def item_count(self):

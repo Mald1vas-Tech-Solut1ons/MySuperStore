@@ -1,5 +1,6 @@
 from collections import defaultdict
 
+from django.conf import settings
 from django.db.models import Avg, Count, F, Prefetch, Q
 from django.utils import timezone
 from rest_framework import permissions, status, viewsets
@@ -8,6 +9,7 @@ from rest_framework.response import Response
 
 from .filters import ProductFilter
 from core.store_access import get_store
+from apps.orders.models import OrderItem
 from .models import Banner, Category, Product, ProductImage, ProductVariant, ReviewRating, Brand, Wishlist
 from .serializers import (
     BannerSerializer,
@@ -177,11 +179,21 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
                     {"detail": "Voce ja avaliou este produto."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            order_item = OrderItem.objects.filter(
+                variant__product=product,
+                sub_order__order__user=request.user,
+                sub_order__status__in=("shipped", "delivered"),
+            ).first()
+            if order_item is None:
+                return Response(
+                    {"detail": "So quem comprou e recebeu o produto pode avaliar."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
             serializer = SubmitReviewSerializer(
                 data=request.data, context={"request": request}
             )
             serializer.is_valid(raise_exception=True)
-            serializer.save(product=product, user=request.user)
+            serializer.save(product=product, user=request.user, order_item=order_item)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
 
         qs = (
@@ -293,7 +305,13 @@ class BannerViewSet(viewsets.ReadOnlyModelViewSet):
         qs = super().get_queryset()
         slug = self.request.query_params.get("seller")
         if slug:
-            qs = qs.filter(seller__slug=slug)
+            qs = qs.filter(seller__slug=slug, seller__status="approved")
+        else:
+            # Home: banners da plataforma e da própria loja; no marketplace, só das lojas em destaque.
+            own = Q(seller__status="approved")
+            if settings.STORE_MODE != "single":
+                own &= Q(seller__featured_rank__isnull=False)
+            qs = qs.filter(Q(seller__isnull=True) | own)
         return qs.order_by("order", "-created_at")
     permission_classes = [permissions.AllowAny]
 

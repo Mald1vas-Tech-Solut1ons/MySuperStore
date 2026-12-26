@@ -56,6 +56,8 @@ class Order(models.Model):
     total = models.DecimalField(max_digits=10, decimal_places=2)
     status = models.CharField(max_length=20, choices=OrderStatus.choices, default=OrderStatus.PENDING)
     notes = models.TextField(blank=True)
+    # Cupom consumido por este pedido: o uso é devolvido se o pedido for cancelado sem pagamento.
+    coupon = models.ForeignKey(Coupon, on_delete=models.SET_NULL, null=True, blank=True, related_name="orders")
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -82,7 +84,7 @@ class SubOrder(models.Model):
     # Valor que o vendedor recebe = (subtotal - commission) + shipping
     seller_amount = models.DecimalField(max_digits=10, decimal_places=2)
     status = models.CharField(max_length=20, choices=OrderStatus.choices, default=OrderStatus.PENDING)
-    tracking_code = models.CharField(max_length=50, blank=True)
+    tracking_code = models.CharField(max_length=300, blank=True, help_text="Código ou link de rastreio")
     carrier_name = models.CharField(max_length=50, blank=True, help_text="Ex: Correios, Jadlog, Lalamove")
     estimated_delivery_date = models.DateField(null=True, blank=True)
     dispatched_at = models.DateTimeField(null=True, blank=True)

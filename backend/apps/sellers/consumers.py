@@ -16,9 +16,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
             await self.close()
             return
 
-        # Verifica se a sala existe
-        room_exists = await self.check_room_exists(self.room_id)
-        if not room_exists:
+        # Só entra quem participa da conversa: a cliente ou alguém da equipe da loja.
+        if not await self.can_join(self.room_id, self.user):
             await self.close()
             return
 
@@ -57,8 +56,17 @@ class ChatConsumer(AsyncWebsocketConsumer):
         await self.send(text_data=json.dumps(event))
 
     @database_sync_to_async
-    def check_room_exists(self, room_id):
-        return ChatRoom.objects.filter(id=room_id).exists()
+    def can_join(self, room_id, user):
+        from django.core.exceptions import ValidationError
+        from core.store_access import get_store
+        try:
+            room = ChatRoom.objects.filter(id=room_id).first()
+        except (ValidationError, ValueError):
+            return False
+        if room is None:
+            return False
+        store = get_store(user)
+        return room.customer_id == user.pk or (store is not None and room.seller_id == store.pk)
 
     @database_sync_to_async
     def save_message(self, room_id, user, message_text):

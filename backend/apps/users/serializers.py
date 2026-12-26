@@ -5,7 +5,8 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.exceptions import InvalidToken
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
 
 from core.store_access import get_store, get_store_access
 
@@ -87,6 +88,18 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         data = super().validate(attrs)
         data["user"] = UserProfileSerializer(self.user).data
         return data
+
+
+class RefreshSerializer(TokenRefreshSerializer):
+    """Não renova sessão de conta desativada nem sessão aberta antes da última troca de senha."""
+
+    def validate(self, attrs):
+        token = self.token_class(attrs["refresh"])
+        user = User.objects.filter(pk=token.get("user_id")).only("is_active", "password_changed_at").first()
+        changed = user and user.password_changed_at
+        if user is None or not user.is_active or (changed and token.get("iat", 0) < int(changed.timestamp())):
+            raise InvalidToken("Sua sessão expirou. Entre de novo.")
+        return super().validate(attrs)
 
 
 # ── Profile ──────────────────────────────────────────────────────────────────

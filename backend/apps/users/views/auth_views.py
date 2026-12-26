@@ -3,14 +3,16 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
-from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from apps.users.serializers import (
     ChangePasswordSerializer,
     CustomTokenObtainPairSerializer,
+    RefreshSerializer,
     UserRegisterSerializer,
     UserProfileSerializer,
 )
+from apps.users.throttles import LoginAccountThrottle, LoginIPThrottle
 
 
 class RegisterView(generics.CreateAPIView):
@@ -107,6 +109,12 @@ class LoginView(TokenObtainPairView):
     """POST /api/v1/auth/login/ — retorna access + refresh + dados do usuário."""
     serializer_class = CustomTokenObtainPairSerializer
     permission_classes = [AllowAny]
+    throttle_classes = [LoginAccountThrottle, LoginIPThrottle]
+
+
+class RefreshView(TokenRefreshView):
+    """POST /api/v1/auth/token/refresh/ — renova a sessão, exceto se a senha mudou depois dela."""
+    serializer_class = RefreshSerializer
 
 
 class LogoutView(APIView):
@@ -141,7 +149,13 @@ class ChangePasswordView(APIView):
         from apps.users.notifications import notify_password_changed
         notify_password_changed(request.user)
 
-        return Response({"detail": "Senha alterada com sucesso."}, status=status.HTTP_200_OK)
+        # As outras sessões param de renovar; esta continua com tokens novos.
+        refresh = RefreshToken.for_user(request.user)
+        return Response({
+            "detail": "Senha alterada com sucesso.",
+            "refresh": str(refresh),
+            "access": str(refresh.access_token),
+        })
 
 
 from django.conf import settings

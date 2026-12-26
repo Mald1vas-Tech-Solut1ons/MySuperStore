@@ -46,10 +46,12 @@ if settings.DEBUG:
     import debug_toolbar
     urlpatterns += [path("__debug__/", include(debug_toolbar.urls))]
 
-# Serve media files in both dev and production (for ephemeral cloud hosting without S3)
-from django.urls import re_path
-from django.views.static import serve
+# Mídia em disco local. Com Cloudinary/S3 o MEDIA_ROOT fica vazio e a rota não existe:
+# servir um document_root vazio usaria o diretório de trabalho do processo.
+if settings.MEDIA_ROOT:
+    from django.urls import re_path
+    from django.views.static import serve
 
-urlpatterns += [
-    re_path(r"^media/(?P<path>.*)$", serve, {"document_root": settings.MEDIA_ROOT}),
-]
+    urlpatterns += [
+        re_path(r"^media/(?P<path>.*)$", serve, {"document_root": settings.MEDIA_ROOT}),
+    ]
