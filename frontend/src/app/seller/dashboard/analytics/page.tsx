@@ -32,11 +32,12 @@ import {
 
 export default function SellerAnalyticsPage() {
   const router = useRouter();
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, _hydrated } = useAuthStore();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
 
   useEffect(() => {
+    if (!_hydrated) return; // a sessão salva ainda está sendo lida
     if (!isAuthenticated) {
       router.push("/login");
       return;
@@ -51,7 +52,7 @@ export default function SellerAnalyticsPage() {
       .finally(() => {
         setLoading(false);
       });
-  }, [isAuthenticated, router]);
+  }, [_hydrated, isAuthenticated, router]);
 
   if (loading) {
     return (

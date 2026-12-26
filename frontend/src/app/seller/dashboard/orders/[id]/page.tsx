@@ -14,6 +14,10 @@ const CARRIERS = [
   "Correios", "Jadlog", "Lalamove", "Loggi", "Braspress", "Melhor Envio", "Entrega Própria", "Outra"
 ];
 
+// Pago e ainda não despachado: "confirmed" é como o pedido chega depois do pagamento.
+const isToShip = (status: string) => status === "confirmed" || status === "processing";
+const isClosed = (status: string) => status === "cancelled" || status === "refunded";
+
 export default function SellerOrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter();
   const { id } = use(params);
@@ -63,8 +67,8 @@ export default function SellerOrderDetailPage({ params }: { params: Promise<{ id
       await sellerOrdersApi.updateStatus(id, newStatus, trackingCode, carrier, estimatedDate);
       toast("Status atualizado!", "success");
       fetchOrder();
-    } catch (err) {
-      toast("Erro ao atualizar status.", "error");
+    } catch (err: any) {
+      toast(err.response?.data?.error || "Erro ao atualizar status.", "error");
     } finally {
       setSubmitting(false);
     }
@@ -90,14 +94,18 @@ export default function SellerOrderDetailPage({ params }: { params: Promise<{ id
           </div>
           <div className={`px-4 py-2 rounded-full text-sm font-bold flex items-center gap-2 border ${
             order.status === 'pending' ? 'bg-yellow-500/10 text-yellow-500 border-yellow-500/20' :
-            order.status === 'processing' ? 'bg-blue-500/10 text-blue-500 border-blue-500/20' :
+            isToShip(order.status) ? 'bg-blue-500/10 text-blue-500 border-blue-500/20' :
             order.status === 'shipped' ? 'bg-purple-500/10 text-purple-500 border-purple-500/20' :
-            'bg-green-500/10 text-green-500 border-green-500/20'
+            order.status === 'delivered' ? 'bg-green-500/10 text-green-500 border-green-500/20' :
+            'bg-red-500/10 text-red-500 border-red-500/20'
           }`}>
             {order.status === 'pending' && "Aguardando Pagamento"}
+            {order.status === 'confirmed' && "Pago, a enviar"}
             {order.status === 'processing' && "Em Separação"}
             {order.status === 'shipped' && "Em Trânsito"}
             {order.status === 'delivered' && "Entregue"}
+            {order.status === 'cancelled' && "Cancelado"}
+            {order.status === 'refunded' && "Reembolsado"}
           </div>
         </div>
 
@@ -137,7 +145,11 @@ export default function SellerOrderDetailPage({ params }: { params: Promise<{ id
                 <div className="p-4 bg-yellow-500/10 border border-yellow-500/20 rounded-xl text-yellow-600/90 text-sm">
                   Aguarde a confirmação do pagamento para poder preparar e despachar o pacote.
                 </div>
-              ) : order.status === "processing" ? (
+              ) : isClosed(order.status) ? (
+                <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl text-red-500 text-sm">
+                  Esta venda foi {order.status === "refunded" ? "reembolsada" : "cancelada"}. Não envie o pacote.
+                </div>
+              ) : isToShip(order.status) ? (
                 <div className="space-y-4">
                   <div className="p-4 bg-blue-500/10 border border-blue-500/20 rounded-xl text-blue-400 text-sm mb-6 font-medium">
                     O pagamento foi confirmado! Prepare o pacote e preencha os dados de envio abaixo para notificar o cliente.
@@ -193,7 +205,7 @@ export default function SellerOrderDetailPage({ params }: { params: Promise<{ id
                     </div>
                     <div className="bg-background p-4 rounded-xl border border-border/50">
                       <p className="text-xs text-muted-foreground mb-1 uppercase tracking-wider">Previsão</p>
-                      <p className="font-bold">{new Date(order.estimated_delivery_date!).toLocaleDateString("pt-BR")}</p>
+                      <p className="font-bold">{order.estimated_delivery_date ? new Date(`${order.estimated_delivery_date}T12:00:00`).toLocaleDateString("pt-BR") : "Não informada"}</p>
                     </div>
                   </div>
                   <div className="bg-background p-4 rounded-xl border border-border/50 flex justify-between items-center">
@@ -249,8 +261,17 @@ export default function SellerOrderDetailPage({ params }: { params: Promise<{ id
                 <MapPin className="w-5 h-5 text-primary" /> Cliente
               </h2>
               <div className="text-sm space-y-2 text-muted-foreground">
-                <p>Os dados do cliente e endereço de entrega foram enviados para seu e-mail no momento da confirmação do pagamento.</p>
-                <p>Por favor, consulte o e-mail de "Nova Venda".</p>
+                {order.delivery ? (
+                  <address className="not-italic leading-relaxed">
+                    <strong className="text-foreground">{order.delivery.recipient}</strong><br />
+                    {order.delivery.logradouro}, {order.delivery.numero}
+                    {order.delivery.complemento ? ` · ${order.delivery.complemento}` : ""}<br />
+                    {order.delivery.bairro} · {order.delivery.cidade}/{order.delivery.uf}<br />
+                    CEP {order.delivery.cep.replace(/^(\d{5})(\d{3})$/, "$1-$2")}
+                  </address>
+                ) : (
+                  <p>O endereço de entrega aparece aqui assim que o pagamento for confirmado.</p>
+                )}
               </div>
             </div>
           </div>

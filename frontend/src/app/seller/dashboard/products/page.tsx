@@ -30,7 +30,7 @@ interface SellerProduct {
 
 export default function SellerProductsPage() {
   const router = useRouter();
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, _hydrated } = useAuthStore();
   const { toast } = useToast();
 
   const [products, setProducts] = useState<SellerProduct[]>([]);
@@ -69,6 +69,7 @@ export default function SellerProductsPage() {
   };
 
   useEffect(() => {
+    if (!_hydrated) return; // a sessão salva ainda está sendo lida
     if (!isAuthenticated) {
       router.push("/login");
       return;
@@ -77,7 +78,7 @@ export default function SellerProductsPage() {
     catalogApi.getCategories()
       .then((res) => setCategories(res.data.results || res.data))
       .catch(() => {});
-  }, [isAuthenticated]);
+  }, [_hydrated, isAuthenticated]);
 
   const openCreate = () => {
     setForm(emptyProductForm);

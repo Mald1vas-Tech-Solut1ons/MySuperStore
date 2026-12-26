@@ -9,6 +9,9 @@ import { SubOrder } from "@/types";
 import { motion } from "framer-motion";
 import { Package, Clock, Truck, CheckCircle2, AlertTriangle, ArrowRight } from "lucide-react";
 
+const isToShip = (status: string) => status === "confirmed" || status === "processing";
+const isClosed = (status: string) => status === "cancelled" || status === "refunded";
+
 export default function SellerOrdersPage() {
   const router = useRouter();
   const [orders, setOrders] = useState<SubOrder[]>([]);
@@ -22,7 +25,7 @@ export default function SellerOrdersPage() {
   const fetchOrders = async () => {
     try {
       const { data } = await sellerOrdersApi.getAll();
-      setOrders(data);
+      setOrders(data.results ?? data);
     } catch (err) {
       console.error(err);
     } finally {
@@ -30,7 +33,7 @@ export default function SellerOrdersPage() {
     }
   };
 
-  const filteredOrders = orders.filter(o => filter === "all" || o.status === filter);
+  const filteredOrders = orders.filter(o => filter === "all" || o.status === filter || (filter === "processing" && o.status === "confirmed"));
 
   if (loading) return <BrandLoader />;
 
@@ -77,13 +80,15 @@ export default function SellerOrdersPage() {
                 <div className="flex items-start gap-4">
                   <div className={`p-3 rounded-xl flex-shrink-0 ${
                     order.status === 'pending' ? 'bg-yellow-500/10 text-yellow-500' :
-                    order.status === 'processing' ? 'bg-blue-500/10 text-blue-500' :
+                    isToShip(order.status) ? 'bg-blue-500/10 text-blue-500' :
                     order.status === 'shipped' ? 'bg-purple-500/10 text-purple-500' :
-                    'bg-green-500/10 text-green-500'
+                    order.status === 'delivered' ? 'bg-green-500/10 text-green-500' :
+                    'bg-red-500/10 text-red-500'
                   }`}>
                     {order.status === 'pending' ? <Clock className="w-6 h-6" /> :
-                     order.status === 'processing' ? <Package className="w-6 h-6" /> :
+                     isToShip(order.status) ? <Package className="w-6 h-6" /> :
                      order.status === 'shipped' ? <Truck className="w-6 h-6" /> :
+                     isClosed(order.status) ? <AlertTriangle className="w-6 h-6" /> :
                      <CheckCircle2 className="w-6 h-6" />}
                   </div>
                   <div>
@@ -101,14 +106,16 @@ export default function SellerOrdersPage() {
                 
                 <div className="flex items-center gap-4">
                   <div className="text-right hidden md:block">
-                    {order.status === "processing" && (
+                    {isToShip(order.status) && (
                       <p className="text-sm font-bold text-blue-400 mb-1">Ação Necessária</p>
                     )}
                     <p className="text-xs text-muted-foreground">
                       Status: {
                         order.status === "pending" ? "Aguardando Pagamento" :
-                        order.status === "processing" ? "Pronto para Envio" :
-                        order.status === "shipped" ? "Despachado" : "Entregue"
+                        isToShip(order.status) ? "Pronto para Envio" :
+                        order.status === "shipped" ? "Despachado" :
+                        order.status === "cancelled" ? "Cancelado" :
+                        order.status === "refunded" ? "Reembolsado" : "Entregue"
                       }
                     </p>
                   </div>

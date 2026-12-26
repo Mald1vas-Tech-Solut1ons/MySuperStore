@@ -10,7 +10,7 @@ import { Loader2, ArrowLeft, Star, MessageSquare, AlertCircle } from "lucide-rea
 
 export default function SellerReviewsPage() {
   const router = useRouter();
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, _hydrated } = useAuthStore();
   
   const [loading, setLoading] = useState(true);
   const [reviewsReceived, setReviewsReceived] = useState<any[]>([]);
@@ -18,6 +18,7 @@ export default function SellerReviewsPage() {
   const [activeTab, setActiveTab] = useState<"received" | "given">("received");
 
   useEffect(() => {
+    if (!_hydrated) return; // a sessão salva ainda está sendo lida
     if (!isAuthenticated) {
       router.push("/login");
       return;
@@ -37,7 +38,7 @@ export default function SellerReviewsPage() {
     .finally(() => {
       setLoading(false);
     });
-  }, [isAuthenticated, router]);
+  }, [_hydrated, isAuthenticated, router]);
 
   if (loading) {
     return (

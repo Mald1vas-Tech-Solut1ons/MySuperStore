@@ -17,11 +17,13 @@ import { ChatWidget } from "@/components/storefront/ChatWidget";
 import { brand } from "@/config/brand";
 import { isSingleStore } from "@/config/storeMode";
 import {
+  type HomeBanner,
   type PublicStore,
   type StoreCategory,
   type StoreProduct,
   fetchCategories,
   fetchFeaturedStores,
+  fetchHomeBanners,
   fetchProducts,
 } from "@/lib/storefront";
 
@@ -44,6 +46,7 @@ function Storefront() {
   const browsing = Boolean(category || search || loja);
 
   const [stores, setStores] = useState<PublicStore[]>([]);
+  const [banners, setBanners] = useState<HomeBanner[]>([]);
   const [categories, setCategories] = useState<StoreCategory[]>([]);
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,6 +57,7 @@ function Storefront() {
   // Lojas em destaque e categorias: uma vez por visita.
   useEffect(() => {
     fetchFeaturedStores().then(setStores).catch(() => setStores([]));
+    fetchHomeBanners().then(setBanners).catch(() => setBanners([]));
     fetchCategories().then(setCategories).catch(() => setCategories([]));
     fetchProducts({ page_size: 100 }).then(setAllProducts).catch(() => setAllProducts([]));
   }, [retry]);
@@ -116,7 +120,7 @@ function Storefront() {
       <SiteHeader transparentOnTop={!browsing} />
 
       <main>
-        {!browsing && <HomeHero products={products} onOpen={(slug) => setParam("product", slug)} />}
+        {!browsing && <HomeHero products={products} banners={banners} onOpen={(slug) => setParam("product", slug)} />}
         {!browsing && (
           <Marquee items={brand.marquee} />
         )}

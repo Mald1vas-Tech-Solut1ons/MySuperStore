@@ -194,6 +194,11 @@ function CheckoutInner() {
     }
   };
 
+  // O servidor já aplicou o cupom no total; aqui só mostramos quanto foi.
+  const couponDiscount = cart
+    ? Math.round((Number(cart.subtotal) + Number((cart as any).shipping_total || 0) - Number(cart.total)) * 100) / 100
+    : 0;
+
   const cardBin = cardNum.replace(/\D/g, "").slice(0, 6);
   const cartTotalCents = Math.round(Number(cart?.total || 0) * 100);
   useEffect(() => {
@@ -764,6 +769,12 @@ function CheckoutInner() {
                   <span>Subtotal</span>
                   <span>R$ {brl(cart?.subtotal || 0)}</span>
                 </div>
+                {couponDiscount > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>Cupom {(cart as any)?.coupon_code}</span>
+                    <span>- R$ {brl(couponDiscount)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-muted-foreground">
                   <span>Frete</span>
                   <span>{(cart as any)?.free_shipping ? "Grátis" : Number(cart?.shipping_total || 0) > 0 ? `R$ ${brl(cart?.shipping_total || 0)}` : "A calcular"}</span>

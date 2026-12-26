@@ -202,17 +202,17 @@ export const returnsApi = {
 };
 
 export const sellerOrdersApi = {
-  getAll: () => api.get("/orders/seller/orders/"),
-  getById: (id: string) => api.get(`/orders/seller/orders/${id}/`),
+  getAll: () => api.get("/orders/seller/"),
+  getById: (id: string) => api.get(`/orders/seller/${id}/`),
   updateStatus: (subOrderId: string, status: string, trackingCode?: string, carrierName?: string, estimatedDeliveryDate?: string) =>
-    api.patch(`/orders/seller/orders/${subOrderId}/update_status/`, { 
+    api.patch(`/orders/seller/${subOrderId}/update_status/`, { 
       status, 
       tracking_code: trackingCode,
       carrier_name: carrierName,
       estimated_delivery_date: estimatedDeliveryDate
     }),
   uploadInvoice: (subOrderId: string, invoice_link: string) =>
-    api.post(`/orders/seller/orders/${subOrderId}/upload_invoice/`, { invoice_link }),
+    api.post(`/orders/seller/${subOrderId}/upload_invoice/`, { invoice_link }),
 };
 
 export const wishlistApi = {

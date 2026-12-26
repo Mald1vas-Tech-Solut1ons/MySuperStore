@@ -137,6 +137,17 @@ export interface SubOrder {
   estimated_delivery_date?: string;
   dispatched_at?: string;
   invoice_link?: string;
+  // Só vem para a loja, e só depois do pagamento confirmado.
+  delivery?: {
+    recipient: string;
+    cep: string;
+    logradouro: string;
+    numero: string;
+    complemento: string;
+    bairro: string;
+    cidade: string;
+    uf: string;
+  } | null;
   created_at: string;
   updated_at: string;
 }

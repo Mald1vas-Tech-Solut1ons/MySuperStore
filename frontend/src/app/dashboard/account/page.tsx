@@ -274,7 +274,13 @@ export default function AccountDashboardPage() {
     }
     setSavingPwd(true);
     try {
-      await authApi.changePassword(pwd);
+      const { data } = await authApi.changePassword(pwd);
+      // As outras sessões caem; esta segue com os tokens novos.
+      if (data.access && data.refresh) {
+        localStorage.setItem("access_token", data.access);
+        localStorage.setItem("refresh_token", data.refresh);
+        useAuthStore.getState().updateTokens(data.access, data.refresh);
+      }
       toast("Senha alterada com sucesso!", "success");
       setPwd({ old_password: "", new_password: "", new_password_confirm: "" });
     } catch (err: any) {
