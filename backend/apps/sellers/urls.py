@@ -14,12 +14,17 @@ from .views import (
     BuyerReviewViewSet,
 )
 
+from apps.stores.panel_views import (
+    MyStoresView, StoreCategoryViewSet, StoreFinanceView, StoreImageView, StoreStorefrontView, StoreTrafficView,
+    VariantGridView,
+)
 from .team_views import StoreBannerViewSet, StoreCouponViewSet, StoreMemberViewSet
 
 router = DefaultRouter()
 router.register("me/banners", StoreBannerViewSet, basename="seller-banners")
 router.register("me/coupons", StoreCouponViewSet, basename="seller-coupons")
 router.register("me/members", StoreMemberViewSet, basename="seller-members")
+router.register("me/categories", StoreCategoryViewSet, basename="seller-categories")
 router.register("me/chats", ChatRoomViewSet, basename="seller-chats")
 router.register("me/reviews-received", SellerReviewViewSet, basename="seller-reviews")
 router.register("me/reviews-given", BuyerReviewViewSet, basename="buyer-reviews")
@@ -34,6 +39,13 @@ urlpatterns = [
 
     # Painel do vendedor
     path("me/", SellerMeView.as_view(), name="seller-me"),
+
+    path("me/stores/", MyStoresView.as_view(), name="seller-stores"),
+    path("me/storefront/", StoreStorefrontView.as_view(), name="seller-storefront"),
+    path("me/storefront/image/", StoreImageView.as_view(), name="seller-storefront-image"),
+    path("me/finance/", StoreFinanceView.as_view(), name="seller-finance"),
+    path("me/traffic/", StoreTrafficView.as_view(), name="seller-traffic"),
+    path("me/products/<uuid:product_pk>/grid/", VariantGridView.as_view(), name="seller-product-grid"),
 
     # Analytics Dashboard
     path("me/analytics/", SellerAnalyticsView.as_view(), name="seller-analytics"),

@@ -12,10 +12,12 @@ from apps.users.views.auth_views import (
     VerifyEmailView,
     ResendVerificationView,
 )
+from apps.stores.two_factor_views import TwoFactorView
 
 urlpatterns = [
     path("register/", RegisterView.as_view(), name="auth-register"),
     path("login/", LoginView.as_view(), name="auth-login"),
+    path("2fa/", TwoFactorView.as_view(), name="auth-2fa"),
     path("google/", GoogleLoginView.as_view(), name="auth-google"),
     path("logout/", LogoutView.as_view(), name="auth-logout"),
     path("token/refresh/", RefreshView.as_view(), name="auth-token-refresh"),

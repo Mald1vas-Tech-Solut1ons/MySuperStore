@@ -33,6 +33,11 @@ class User(AbstractBaseUser, PermissionsMixin):
     # Sessões abertas antes desta data deixam de renovar (ver RefreshSerializer).
     password_changed_at = models.DateTimeField(null=True, blank=True, editable=False)
 
+    # Segundo fator (aplicativo autenticador). O segredo fica cifrado.
+    # db_default: se o deploy voltar atrás, o código antigo continua cadastrando clientes.
+    totp_enabled = models.BooleanField(default=False, db_default=False)
+    totp_secret_encrypted = models.TextField(blank=True, default="", db_default="", editable=False)
+
     objects = UserManager()
 
     USERNAME_FIELD = "email"

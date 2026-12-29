@@ -1,0 +1,10 @@
+from django.apps import AppConfig
+
+
+class StoresConfig(AppConfig):
+    default_auto_field = "django.db.models.BigAutoField"
+    name = "apps.stores"
+    verbose_name = "lojas da plataforma"
+
+    def ready(self):
+        from . import audit, cors  # noqa: F401 — liga os sinais

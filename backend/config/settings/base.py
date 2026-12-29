@@ -13,6 +13,9 @@ if _env_file.exists():
 
 SECRET_KEY = env("DJANGO_SECRET_KEY")
 DEBUG = env.bool("DJANGO_DEBUG", default=False)
+# Cifra os segredos guardados no banco. Vazio = usa a SECRET_KEY (trocar qualquer uma
+# das duas obriga as lojas a informar o token de frete e os admins a refazer o segundo fator).
+FIELD_ENCRYPTION_KEY = env("FIELD_ENCRYPTION_KEY", default="")
 
 # Superfícies que não precisam ficar na internet em produção (ligue só quando precisar):
 #   DJANGO_ADMIN_ENABLED=1  -> painel Django em DJANGO_ADMIN_PATH (use um caminho não óbvio)
@@ -49,6 +52,7 @@ THIRD_PARTY_APPS = [
 LOCAL_APPS = [
     "apps.users",
     "apps.sellers",
+    "apps.stores",
     "apps.assistant",
     "apps.catalog",
     "apps.carts",
@@ -71,6 +75,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "apps.stores.tenancy.StoreMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -211,6 +216,16 @@ SIMPLE_JWT = {
 # ── CORS ────────────────────────────────────────────────────────────────────
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=["http://localhost:3000"])
 CORS_ALLOW_CREDENTIALS = True
+# X-Store-Host: de que domínio veio a vitrine. X-Store-Id: qual das suas lojas o painel abre.
+from corsheaders.defaults import default_headers as _cors_headers
+CORS_ALLOW_HEADERS = (*_cors_headers, "x-store-host", "x-store-id")
+# Os domínios das lojas são liberados pelo cadastro (apps/stores/cors.py).
+
+# ── Registros guardados ───────────────────────────────────────────────────────
+# Acessos: 6 meses, prazo do art. 15 do Marco Civil da Internet. Depois são apagados.
+LOGIN_LOG_RETENTION_DAYS = env.int("LOGIN_LOG_RETENTION_DAYS", default=183)
+AUDIT_LOG_RETENTION_DAYS = env.int("AUDIT_LOG_RETENTION_DAYS", default=365 * 5)
+STORE_EVENT_RETENTION_DAYS = env.int("STORE_EVENT_RETENTION_DAYS", default=400)
 
 # ── drf-spectacular (OpenAPI) ────────────────────────────────────────────────
 SPECTACULAR_SETTINGS = {

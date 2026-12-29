@@ -18,14 +18,17 @@ class AdminCouponSerializer(serializers.ModelSerializer):
         code = (value or "").strip().upper()
         if not code or not code.replace("-", "").replace("_", "").isalnum():
             raise serializers.ValidationError("Use só letras, números, - ou _.")
-        qs = Coupon.objects.filter(code__iexact=code)
-        if self.instance:
-            qs = qs.exclude(pk=self.instance.pk)
-        if qs.exists():
-            raise serializers.ValidationError("Este código já está em uso. Escolha outro.")
         return code
 
     def validate(self, data):
+        code = data.get("code", getattr(self.instance, "code", ""))
+        seller = data.get("seller", getattr(self.instance, "seller", None))
+        same = Coupon.objects.filter(code__iexact=code, seller=seller)
+        if self.instance:
+            same = same.exclude(pk=self.instance.pk)
+        if same.exists():
+            raise serializers.ValidationError({"code": "Este código já está em uso nesta loja. Escolha outro."})
+
         # Um tipo de desconto só, contando o que já está salvo quando a edição é parcial.
         percentage = data.get("discount_percentage", getattr(self.instance, "discount_percentage", None))
         amount = data.get("discount_amount", getattr(self.instance, "discount_amount", None))

@@ -9,6 +9,7 @@ from rest_framework.response import Response
 
 from core.permissions import is_platform_admin, IsApprovedSeller, IsSeller, StoreOwnerForWrites, StoreRole
 from core.store_access import MANAGE_ROLES, get_store
+from apps.stores.tenancy import current_store, visible_stores
 
 from .models import Seller
 from .serializers import (
@@ -30,8 +31,10 @@ class SellerPublicViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         # Lojas em destaque primeiro (ordem do admin); ?featured=1 traz só elas.
-        qs = super().get_queryset().order_by(F("featured_rank").asc(nulls_last=True), "-created_at")
-        if self.request.query_params.get("featured") in ("1", "true"):
+        qs = super().get_queryset().filter(visible_stores()).order_by(
+            F("featured_rank").asc(nulls_last=True), "-created_at"
+        )
+        if self.request.query_params.get("featured") in ("1", "true") and current_store() is None:
             qs = qs.filter(featured_rank__isnull=False)
         return qs
 
@@ -382,7 +385,7 @@ class SellerProductViewSet(viewsets.ModelViewSet):
     def create_variant(self, request, product_pk=None):
         from apps.catalog.serializers import ProductVariantWriteSerializer
         product = self._get_product(product_pk)
-        serializer = ProductVariantWriteSerializer(data=request.data)
+        serializer = ProductVariantWriteSerializer(data=request.data, context={"seller": product.seller})
         serializer.is_valid(raise_exception=True)
         variant = serializer.save(product=product)
         # Resposta com leitura completa

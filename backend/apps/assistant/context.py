@@ -10,8 +10,22 @@ from django.core.cache import cache
 from django.db.models import Q, Sum
 from django.utils import timezone
 
+from apps.stores.tenancy import current_store, identity, visible_stores
+
 DEFAULT_KNOWLEDGE = Path(__file__).with_name("knowledge.md")
 CACHE_SECONDS = 300
+# As instruções foram escritas para o ateliê; em outra loja estes trechos mudam.
+NEUTRAL_WORDS = [
+    ("a confirmar pelo ateliê", "a confirmar pela loja"),
+    ("falar com o ateliê", "falar com a loja"),
+    ("ofereça a encomenda sob medida (cor do fio, tamanho e ferragem), combinada pelo WhatsApp",
+     "diga que não encontrou e convide a falar com a loja"),
+    ("assuntos fora do ateliê", "assuntos fora da loja"),
+    ("peças e pedidos do ateliê", "produtos e pedidos da loja"),
+    ("a peça", "o produto"),
+    ("peças", "produtos"),
+    ("peça do CATÁLOGO", "opção do CATÁLOGO"),
+]
 
 
 def _abs(url: str) -> str:
@@ -20,15 +34,20 @@ def _abs(url: str) -> str:
     return url
 
 
+def _key(name: str) -> str:
+    store = current_store()
+    return f"assistant:{name}:{store.pk if store else 'platform'}"
+
+
 def catalog_products() -> list[dict]:
-    cached = cache.get("assistant:catalog")
+    cached = cache.get(_key("catalog"))
     if cached is not None:
         return cached
     from apps.catalog.models import Product
 
     rows = []
     qs = (
-        Product.objects.filter(is_available=True, seller__status="approved")
+        Product.objects.filter(visible_stores("seller__"), is_available=True, seller__status="approved")
         .select_related("category", "seller")
         .prefetch_related("images")
         .annotate(stock=Sum("variants__stock", filter=Q(variants__is_active=True)))
@@ -47,7 +66,7 @@ def catalog_products() -> list[dict]:
             "in_stock": bool(p.stock),
             "description": (p.description or "").strip().replace("\n", " ")[:240],
         })
-    cache.set("assistant:catalog", rows, CACHE_SECONDS)
+    cache.set(_key("catalog"), rows, CACHE_SECONDS)
     return rows
 
 
@@ -56,7 +75,10 @@ def _active_coupons() -> list[str]:
 
     now = timezone.now()
     lines = []
-    for c in Coupon.objects.filter(active=True, valid_from__lte=now, valid_to__gte=now).select_related("seller"):
+    coupons = Coupon.objects.filter(
+        Q(seller__isnull=True) | visible_stores("seller__"), active=True, valid_from__lte=now, valid_to__gte=now
+    )
+    for c in coupons.select_related("seller"):
         if c.max_uses is not None and c.current_uses >= c.max_uses:
             continue
         value = f"{c.discount_percentage:g}% de desconto" if c.discount_percentage else f"R$ {c.discount_amount} de desconto"
@@ -72,7 +94,7 @@ def _active_coupons() -> list[str]:
 
 
 def system_prompt() -> str:
-    cached = cache.get("assistant:prompt")
+    cached = cache.get(_key("prompt"))
     if cached:
         return cached
     from django.utils.formats import number_format
@@ -86,7 +108,13 @@ def system_prompt() -> str:
     knowledge_file = Path(settings.ASSISTANT_KNOWLEDGE_FILE) if settings.ASSISTANT_KNOWLEDGE_FILE else DEFAULT_KNOWLEDGE
     knowledge = knowledge_file.read_text(encoding="utf-8") if knowledge_file.exists() else ""
 
-    prompt = f"""Você é a assistente virtual do {settings.STORE_FULL_NAME}, {settings.STORE_ABOUT}. Você atende clientes no site.
+    who = identity()
+    if who.custom:
+        # Loja própria: as informações dela, sem nada do ateliê.
+        chat = (current_store().settings.brand or {}).get("chat") or {}
+        knowledge = str(chat.get("knowledge") or "").strip() or "(sem informações extras: confirme com a loja)"
+
+    prompt = f"""Você é a assistente virtual {"da loja" if who.custom else "do"} {who.full_name}, {who.about}. Você atende clientes no site.
 
 COMO RESPONDER
 - Português do Brasil, tom acolhedor, elegante e direto. Respostas curtas: até 5 frases ou uma lista curta.
@@ -118,5 +146,9 @@ CUPONS ATIVOS
 BASE DE CONHECIMENTO
 {knowledge}
 """
-    cache.set("assistant:prompt", prompt, CACHE_SECONDS)
+    if who.custom:
+        for atelier, neutral in NEUTRAL_WORDS:
+            head, sep, tail = prompt.partition("CATÁLOGO (nome |")
+            prompt = head.replace(atelier, neutral) + sep + tail
+    cache.set(_key("prompt"), prompt, CACHE_SECONDS)
     return prompt

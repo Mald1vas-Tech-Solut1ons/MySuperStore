@@ -2,14 +2,14 @@ from rest_framework import generics, permissions, status
 from core.permissions import IsPlatformAdmin
 from rest_framework.response import Response
 from apps.catalog.models import ProductVariant
+from apps.stores.tenancy import current_store
 from .models import Cart, CartItem
 from .serializers import AddToCartSerializer, CartSerializer
 
 
 class BaseCartView:
     def get_cart(self, request):
-        cart, _ = Cart.objects.get_or_create(user=request.user)
-        return cart
+        return Cart.of(request.user, current_store())
 
 
 class CartView(BaseCartView, generics.GenericAPIView):
@@ -130,7 +130,7 @@ class ApplyCouponView(BaseCartView, generics.GenericAPIView):
         cart = self.get_cart(request)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        coupon = find_coupon(serializer.validated_data["code"])
+        coupon = find_coupon(serializer.validated_data["code"], cart.sellers())
         problem = coupon_problem(coupon, request.user, list(cart.items.select_related("variant__product")))
         if problem:
             return Response({"detail": problem}, status=status.HTTP_400_BAD_REQUEST)
@@ -157,6 +157,7 @@ class TriggerAbandonedEmailsView(APIView):
 
 
 from apps.orders.services.melhor_envio import MelhorEnvioService, ShippingUnavailable
+from apps.orders.shipping import flat_price, melhor_envio_token
 from .serializers import ShippingQuoteSerializer, ShippingSelectSerializer
 
 class CartShippingQuoteView(BaseCartView, generics.GenericAPIView):
@@ -188,33 +189,27 @@ class CartShippingQuoteView(BaseCartView, generics.GenericAPIView):
                 "insurance_value": float(item.variant.effective_price * item.quantity)
             })
 
-        # Frete fixo: uma opção por loja, com preço imposto pelo servidor (sem cotação externa).
-        from django.conf import settings as dj_settings
-        if dj_settings.SHIPPING_MODE == "flat":
-            price = str(dj_settings.FLAT_SHIPPING_PRICE)
-            quotes = {
-                str(seller.id): {
+        quotes = {}
+
+        for seller, items in sellers_items.items():
+            # Frete fixo: uma opção, com preço imposto pelo servidor (sem cotação externa).
+            fixed = flat_price(seller)
+            if fixed is not None:
+                price = str(fixed)
+                quotes[str(seller.id)] = {
                     "store_name": seller.store_name,
                     "options": [{
                         "id": "flat", "name": "Envio padrão — todo o Brasil", "price": price,
                         "custom_price": price, "company": {"name": seller.store_name}, "delivery_time": None,
                     }],
                 }
-                for seller in sellers_items
-            }
-            cart.destination_cep = dest_cep
-            self._store_quotes(cart, quotes)
-            return Response(quotes)
+                continue
 
-        me_service = MelhorEnvioService()
-        quotes = {}
-
-        for seller, items in sellers_items.items():
             # Busca o CEP de origem direto do cadastro do Lojista
             origin_cep = seller.origin_cep or "01001000" # Fallback extremo se o lojista não tiver preenchido (só p/ lojas antigas)
             
             try:
-                seller_quotes = me_service.calculate_shipping(origin_cep, dest_cep, items)
+                seller_quotes = MelhorEnvioService(melhor_envio_token(seller)).calculate_shipping(origin_cep, dest_cep, items)
                 quotes[str(seller.id)] = {
                     "store_name": seller.store_name,
                     "options": seller_quotes

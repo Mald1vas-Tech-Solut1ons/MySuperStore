@@ -152,6 +152,13 @@ class EfiCardService:
             raise e
 
 
+def _pix_label(order):
+    from apps.stores.tenancy import identity, order_store, use_store
+    with use_store(order_store(order)):
+        who = identity()
+    return who.name if who.custom else settings.STORE_PIX_LABEL
+
+
 class EfiPixService:
     """
     Integração de PIX com Efí Bank (API Pix - mTLS).
@@ -191,7 +198,7 @@ class EfiPixService:
             "chave": settings.EFI_PIX_KEY,
             # Texto que o app do banco mostra ao pagador; o nome do recebedor é o do
             # titular da conta Efí e não dá para mudar por aqui.
-            "solicitacaoPagador": f"{settings.STORE_PIX_LABEL} · Pedido {order.order_number}"[:140],
+            "solicitacaoPagador": f"{_pix_label(order)} · Pedido {order.order_number}"[:140],
         }
 
         # Configura os repasses de PIX Split

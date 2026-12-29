@@ -4,6 +4,7 @@ from django.utils import timezone
 from rest_framework import serializers
 from apps.carts.models import Cart
 from apps.catalog.models import ProductVariant
+from apps.stores.tenancy import client_ip, current_store, store_settings
 from .models import Order, OrderItem, OrderStatus, SubOrder, ReturnRequest
 from .pricing import coupon_discount, coupon_problem, find_coupon
 
@@ -146,7 +147,7 @@ class OrderCreateSerializer(serializers.ModelSerializer):
     def validate(self, data):
         user = self.context["request"].user
         try:
-            cart = Cart.objects.get(user=user)
+            cart = Cart.objects.get(user=user, store=current_store())
         except Cart.DoesNotExist:
             raise serializers.ValidationError("Carrinho não encontrado.")
 
@@ -156,7 +157,8 @@ class OrderCreateSerializer(serializers.ModelSerializer):
         # Validação transacional de estoque
         for item in cart.items.all():
             variant = item.variant
-            if not variant.is_purchasable:
+            conf = store_settings(variant.product.seller)
+            if not variant.is_purchasable or (conf and conf.catalog_only):
                 raise serializers.ValidationError(
                     f"{variant.product.name} não está mais à venda. Remova da sacola para continuar."
                 )
@@ -167,7 +169,7 @@ class OrderCreateSerializer(serializers.ModelSerializer):
 
         coupon_code = data.get("coupon_code")
         if coupon_code:
-            problem = coupon_problem(find_coupon(coupon_code), user, list(cart.items.select_related("variant__product")))
+            problem = coupon_problem(find_coupon(coupon_code, cart.sellers()), user, list(cart.items.select_related("variant__product")))
             if problem:
                 raise serializers.ValidationError({"coupon_code": problem})
 
@@ -175,7 +177,8 @@ class OrderCreateSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         user = self.context["request"].user
-        cart = Cart.objects.get(user=user)
+        store = current_store()
+        cart = Cart.objects.get(user=user, store=store)
         cart_items = list(cart.items.select_related("variant__product__seller"))
 
         with transaction.atomic():
@@ -197,16 +200,16 @@ class OrderCreateSerializer(serializers.ModelSerializer):
 
             # Sem código explícito, vale o cupom aplicado na sacola: o total que o
             # cliente viu já tinha esse desconto e o pedido precisa bater com ele.
-            coupon_code = validated_data.pop("coupon_code", None) or (cart.coupon.code if cart.coupon_id else None)
+            coupon_code = validated_data.pop("coupon_code", None)
+            found = find_coupon(coupon_code, cart.sellers()) if coupon_code else cart.coupon
             discount = 0
             coupon = None
-            if coupon_code:
+            if coupon_code or found:
                 from django.db.models import F
                 from apps.orders.models import Coupon
 
                 # O "aplicar cupom" do carrinho é só consultivo: aqui, dentro da
                 # transação e com o cupom travado, revalida tudo e consome 1 uso.
-                found = find_coupon(coupon_code)
                 coupon = Coupon.objects.select_for_update().get(pk=found.pk) if found else None
                 problem = coupon_problem(coupon, user, cart_items)
                 if problem:
@@ -218,8 +221,7 @@ class OrderCreateSerializer(serializers.ModelSerializer):
 
             # Frete grátis medido nos produtos já com o desconto DESTE pedido (o servidor decide,
             # não o carrinho: o cupom do checkout pode diferir do salvo no carrinho).
-            from django.conf import settings as dj_settings
-            free_shipping = (Decimal(str(subtotal)) - Decimal(str(discount or 0))) >= dj_settings.FREE_SHIPPING_MIN
+            free_shipping = (Decimal(str(subtotal)) - Decimal(str(discount or 0))) >= cart.free_shipping_min
             if free_shipping:
                 shipping = Decimal("0")
             elif cart.sellers_missing_shipping():
@@ -232,12 +234,13 @@ class OrderCreateSerializer(serializers.ModelSerializer):
             # 4. Cria a Order principal
             order = Order.objects.create(
                 user=user,
+                store=store,
                 order_number=order_number,
                 subtotal=subtotal,
                 shipping=shipping,
                 total=total,
                 coupon=coupon,
-                ip_address=self.context["request"].META.get("REMOTE_ADDR"),
+                ip_address=client_ip(self.context["request"]),
                 **validated_data,
             )
 
@@ -283,7 +286,7 @@ class OrderCreateSerializer(serializers.ModelSerializer):
                 # Frete deste lojista (cliente paga; o valor vai para o lojista
                 # pagar a etiqueta no Melhor Envio). Comissão NÃO incide sobre frete.
                 # Frete grátis: o cliente não paga e a loja não recebe frete (ela paga a etiqueta).
-                sub_shipping = Decimal("0") if free_shipping else cart.seller_shipping_price(seller.id)
+                sub_shipping = Decimal("0") if free_shipping else cart.seller_shipping_price(seller)
                 commission = round(sub_subtotal * seller.commission_rate, 2)
                 # Lojista recebe: (produto - comissão) + frete cheio.
                 seller_amount = (sub_subtotal - commission) + sub_shipping
@@ -312,6 +315,7 @@ class OrderCreateSerializer(serializers.ModelSerializer):
                         variant_attributes=attributes,
                         quantity=item.quantity,
                         unit_price=item.variant.effective_price,
+                        unit_cost=item.variant.cost,
                         total=item.subtotal,
                     )
 

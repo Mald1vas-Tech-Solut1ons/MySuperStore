@@ -17,18 +17,34 @@ MANAGE_ROLES = (OWNER, MANAGER)
 _CACHE_ATTR = "_store_access_cache"
 
 
+def _requested_store():
+    from apps.stores.tenancy import current_request, current_store
+
+    request = current_request()
+    if request is None:
+        return None, None
+    store = current_store()
+    return request.headers.get("X-Store-Id", "").strip().lower() or None, store.pk if store else None
+
+
 def _resolve(user):
     from apps.sellers.models import SellerMember, SellerStatus
 
     membership = (
         SellerMember.objects.filter(user=user)
-        .select_related("seller")
+        .select_related("seller__settings")
         .order_by("created_at")
     )
+    # Quem cuida de mais de uma loja escolhe qual abrir (X-Store-Id); sem escolha, vale a do
+    # domínio em que está. As duas só desempatam entre lojas de que a pessoa já é membro.
+    chosen, here = _requested_store()
     best = None
     for m in membership:
-        # Prefere loja aprovada; depois o papel mais forte.
-        key = (m.seller.status == SellerStatus.APPROVED, -ALL_ROLES.index(m.role))
+        # Depois: loja aprovada e papel mais forte.
+        key = (
+            str(m.seller_id) == chosen, m.seller_id == here,
+            m.seller.status == SellerStatus.APPROVED, -ALL_ROLES.index(m.role),
+        )
         if best is None or key > best[0]:
             best = (key, m.seller, m.role)
     if best:

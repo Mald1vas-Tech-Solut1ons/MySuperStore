@@ -8,6 +8,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from .filters import ProductFilter
+from apps.stores.tenancy import current_store, visible_stores
 from core.store_access import get_store
 from apps.orders.models import OrderItem
 from .models import Banner, Category, Product, ProductImage, ProductVariant, ReviewRating, Brand, Wishlist
@@ -32,6 +33,16 @@ class CategoryViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [permissions.AllowAny]
     lookup_field = "slug"
     pagination_class = None
+
+    def get_queryset(self):
+        # Categorias da(s) loja(s) desta vitrine. No domínio de uma loja, as da plataforma
+        # só aparecem se ela tiver produto nelas.
+        store = current_store()
+        qs = super().get_queryset()
+        if store is None:
+            return qs.filter(Q(seller__isnull=True) | visible_stores("seller__"))
+        used = Product.objects.filter(seller=store, is_available=True).values("category_id")
+        return qs.filter(Q(seller=store) | Q(seller__isnull=True, pk__in=used))
 
     @action(detail=False, methods=["get"], url_path="tree")
     def tree(self, request):
@@ -68,7 +79,7 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         qs = (
-            Product.objects.filter(is_available=True, seller__status="approved")
+            Product.objects.filter(visible_stores("seller__"), is_available=True, seller__status="approved")
             .select_related("seller", "category", "brand")
             .prefetch_related(
                 Prefetch(
@@ -150,12 +161,10 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
         """
         product = self.get_object()
         interaction_type = request.data.get("type", "view")
-        if interaction_type == "click":
-            product.clicks_count += 1
-            product.save(update_fields=["clicks_count"])
-        else:
-            product.views_count += 1
-            product.save(update_fields=["views_count"])
+        # Soma no banco: dois acessos ao mesmo tempo contam dois.
+        field = "clicks_count" if interaction_type == "click" else "views_count"
+        Product.objects.filter(pk=product.pk).update(**{field: F(field) + 1})
+        product.refresh_from_db(fields=["views_count", "clicks_count"])
         return Response({"views": product.views_count, "clicks": product.clicks_count})
 
     # -- Reviews ---------------------------------------------------------------
@@ -304,11 +313,14 @@ class BannerViewSet(viewsets.ReadOnlyModelViewSet):
         # ?seller=<slug> traz só os banners daquela loja (vitrine da loja).
         qs = super().get_queryset()
         slug = self.request.query_params.get("seller")
-        if slug:
+        store = current_store()
+        if store is not None:
+            qs = qs.filter(seller=store)
+        elif slug:
             qs = qs.filter(seller__slug=slug, seller__status="approved")
         else:
             # Home: banners da plataforma e da própria loja; no marketplace, só das lojas em destaque.
-            own = Q(seller__status="approved")
+            own = Q(seller__status="approved") & visible_stores("seller__")
             if settings.STORE_MODE != "single":
                 own &= Q(seller__featured_rank__isnull=False)
             qs = qs.filter(Q(seller__isnull=True) | own)

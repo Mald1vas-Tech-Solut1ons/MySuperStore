@@ -13,8 +13,14 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         # Otimiza o carregamento de sub-pedidos, itens e vendedores em uma consulta reduzida
+        from apps.stores.tenancy import current_store
+        orders = Order.objects.filter(user=self.request.user)
+        store = current_store()
+        if store is not None:
+            # No domínio de uma loja a pessoa vê só o que comprou dela.
+            orders = orders.filter(sub_orders__seller=store).distinct()
         return (
-            Order.objects.filter(user=self.request.user)
+            orders
             .select_related("payment")
             .prefetch_related(
                 "sub_orders__items",

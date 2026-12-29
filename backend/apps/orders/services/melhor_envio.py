@@ -13,8 +13,9 @@ class ShippingUnavailable(Exception):
 
 
 class MelhorEnvioService:
-    def __init__(self):
-        self.token = settings.MELHOR_ENVIO_TOKEN
+    def __init__(self, token=None):
+        """token: conta da loja no Melhor Envio; sem ele vale a conta da plataforma."""
+        self.token = token or settings.MELHOR_ENVIO_TOKEN
         self.environment = getattr(settings, "MELHOR_ENVIO_ENVIRONMENT", "sandbox")
         
         if self.environment == "sandbox":

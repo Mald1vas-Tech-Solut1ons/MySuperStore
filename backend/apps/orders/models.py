@@ -1,6 +1,8 @@
 import uuid
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
+from django.db.models.functions import Upper
 
 
 class OrderStatus(models.TextChoices):
@@ -14,7 +16,7 @@ class OrderStatus(models.TextChoices):
 
 class Coupon(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    code = models.CharField(max_length=50, unique=True)
+    code = models.CharField(max_length=50, db_index=True)
     seller = models.ForeignKey("sellers.Seller", on_delete=models.CASCADE, null=True, blank=True, related_name="coupons")
     discount_percentage = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     discount_amount = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
@@ -31,6 +33,13 @@ class Coupon(models.Model):
     class Meta:
         verbose_name = "cupom"
         verbose_name_plural = "cupons"
+        constraints = [
+            # Cada loja tem os próprios códigos: duas lojas podem ter BEMVINDO10.
+            models.UniqueConstraint("seller", Upper("code"), name="uniq_coupon_code_per_store"),
+            models.UniqueConstraint(
+                Upper("code"), condition=Q(seller__isnull=True), name="uniq_platform_coupon_code"
+            ),
+        ]
 
     def __str__(self):
         return self.code
@@ -40,6 +49,12 @@ class Order(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="orders"
     )
+    # Loja em cujo domínio a compra foi feita. Vazio = vitrine da plataforma.
+    store = models.ForeignKey(
+        "sellers.Seller", on_delete=models.SET_NULL, null=True, blank=True, related_name="store_orders"
+    )
+    # Por onde a venda entrou. Hoje só "site"; Mercado Livre e Shopee entram com outro valor.
+    channel = models.CharField(max_length=30, default="site", db_default="site")
     # Snapshot do endereço no momento da compra
     address_recipient = models.CharField(max_length=150)
     address_cep = models.CharField(max_length=8)
@@ -109,6 +124,8 @@ class OrderItem(models.Model):
     variant_attributes = models.JSONField(default=dict)
     quantity = models.PositiveIntegerField()
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
+    # Custo da peça no dia da venda; vazio quando a loja não informou.
+    unit_cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     total = models.DecimalField(max_digits=10, decimal_places=2)
     created_at = models.DateTimeField(auto_now_add=True)
 

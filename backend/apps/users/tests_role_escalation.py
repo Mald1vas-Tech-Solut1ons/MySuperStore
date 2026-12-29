@@ -63,7 +63,7 @@ class PlatformAdminPermissionTest(TestCase):
 @override_settings(GOOGLE_CLIENT_ID="cid")
 class GoogleLoginRoleTest(TestCase):
     @mock.patch("apps.users.views.auth_views.id_token.verify_oauth2_token",
-                return_value={"email": "g@test.com", "given_name": "G", "family_name": "H"})
+                return_value={"email": "g@test.com", "email_verified": True, "given_name": "G", "family_name": "H"})
     def test_google_ignora_role_admin(self, _verify):
         r = APIClient().post("/api/v1/auth/google/", {"token": "t", "role": "admin"}, format="json")
         self.assertEqual(r.status_code, 200, r.data)

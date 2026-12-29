@@ -10,6 +10,8 @@ psycopg2-binary==2.9.10
 djangorestframework-simplejwt==5.5.1
 django-cors-headers==4.6.0
 google-auth==2.30.0
+# Cifra o token de frete das lojas e o segundo fator (apps/stores/crypto.py)
+cryptography==51.0.1
 
 # API extras
 django-filter==24.3

@@ -168,7 +168,7 @@ class PaymentLifecycleTest(StoreTestCase):
             expire_pending_pix_orders()
             order.refresh_from_db()
             self.assertEqual((order.status, self.stock()), ("cancelled", 1))
-            order.user.cart.items.all().delete()
+            order.user.carts.get().items.all().delete()
 
     def test_cartao_em_analise_nao_expira(self):
         order = self.order(self.c, self.item)
