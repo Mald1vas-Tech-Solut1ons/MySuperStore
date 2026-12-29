@@ -5,23 +5,24 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight, Heart, Menu, Search, ShoppingBag, User, X } from "lucide-react";
-import { brand, whatsappLink } from "@/config/brand";
-import { isSingleStore } from "@/config/storeMode";
+import { useStore } from "@/components/StoreProvider";
+import { whatsappLink, type Brand } from "@/config/brand";
 import { useAuthStore } from "@/store/authStore";
 import { useCartStore } from "@/store/cartStore";
 
-const custom = () => whatsappLink("Olá! Quero encomendar uma peça sob medida.") || "/#encomendas";
+const custom = (brand: Brand) => whatsappLink(brand, "Olá! Quero encomendar uma peça sob medida.") || "/#encomendas";
 
-const mainLinks = () => [
+const mainLinks = (brand: Brand) => [
   { label: "Início", href: "/" },
   ...brand.nav,
-  ...(brand.customOrder.enabled ? [{ label: "Sob medida", href: custom() }] : []),
+  ...(brand.customOrder.enabled ? [{ label: "Sob medida", href: custom(brand) }] : []),
 ];
 
 const focus = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atelie-clay rounded-full";
 
 export function SiteHeader({ transparentOnTop = false }: { transparentOnTop?: boolean }) {
   const router = useRouter();
+  const { brand, single, catalogOnly } = useStore();
   const reduce = useReducedMotion();
   const { user, isAuthenticated, logout } = useAuthStore();
   const { itemCount, fetchCartCount } = useCartStore();
@@ -72,12 +73,12 @@ export function SiteHeader({ transparentOnTop = false }: { transparentOnTop?: bo
   return (
     <>
       <header className="sticky top-0 z-50 font-atelie">
-        <div className="bg-atelie-espresso text-atelie-cream text-[12px]">
+        {(brand.announcement || brand.shipping || brand.location) && <div className="bg-atelie-espresso text-atelie-cream text-[12px]">
           <div className="mx-auto flex h-8 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
             <span className="truncate">{[brand.announcement, brand.shipping].filter(Boolean).join(" · ")}</span>
             <span className="hidden sm:block text-atelie-cream/75">{brand.location}</span>
           </div>
-        </div>
+        </div>}
 
         <div
           className={`transition-colors duration-300 ${
@@ -97,8 +98,12 @@ export function SiteHeader({ transparentOnTop = false }: { transparentOnTop?: bo
             </button>
 
             <Link href="/" onClick={() => setMenuOpen(false)} className={`justify-self-center text-center leading-none ${focus}`} aria-label={`${brand.fullName} — início`}>
-              <span className="block whitespace-nowrap font-serif text-lg sm:text-2xl">{brand.name}</span>
-              <span className="mt-1 block text-[9px] sm:text-[10px] uppercase tracking-[0.35em] opacity-75">{brand.segment}</span>
+              {brand.images.logo ? (
+                <img src={brand.images.logo} alt="" className="mx-auto h-9 max-w-[180px] object-contain sm:h-11" />
+              ) : (
+                <span className="block max-w-[52vw] truncate font-serif text-lg sm:text-2xl">{brand.name}</span>
+              )}
+              {brand.segment && <span className="mt-1 block text-[9px] sm:text-[10px] uppercase tracking-[0.35em] opacity-75">{brand.segment}</span>}
             </Link>
 
             <div className="justify-self-end flex items-center">
@@ -111,14 +116,14 @@ export function SiteHeader({ transparentOnTop = false }: { transparentOnTop?: bo
               <Link href="/wishlist" aria-label="Favoritos" className={`hidden sm:grid ${iconBtn}`}>
                 <Heart className="h-5 w-5" />
               </Link>
-              <Link href="/cart" aria-label={`Sacola${itemCount ? `, ${itemCount} itens` : ""}`} className={`relative ${iconBtn}`}>
+              {!catalogOnly && <Link href="/cart" aria-label={`Sacola${itemCount ? `, ${itemCount} itens` : ""}`} className={`relative ${iconBtn}`}>
                 <ShoppingBag className="h-5 w-5" />
                 {itemCount > 0 && (
                   <span className="absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-atelie-clay px-1 text-[10px] font-semibold text-white">
                     {itemCount > 99 ? "99+" : itemCount}
                   </span>
                 )}
-              </Link>
+              </Link>}
             </div>
           </div>
         </div>
@@ -136,7 +141,7 @@ export function SiteHeader({ transparentOnTop = false }: { transparentOnTop?: bo
           >
             <div className="mx-auto grid max-w-7xl gap-12 px-4 sm:px-6 lg:px-8 md:grid-cols-3">
               <nav aria-label="Navegação principal" className="md:col-span-2 space-y-1">
-                {mainLinks().map((l, i) => (
+                {mainLinks(brand).map((l, i) => (
                   <motion.div
                     key={l.label}
                     initial={reduce ? false : { opacity: 0, x: -16 }}
@@ -167,7 +172,7 @@ export function SiteHeader({ transparentOnTop = false }: { transparentOnTop?: bo
                 <Link href="/wishlist" onClick={() => setMenuOpen(false)} className="block hover:text-atelie-clay">Favoritos</Link>
                 {user?.is_seller ? (
                   <Link href="/seller/dashboard" onClick={() => setMenuOpen(false)} className="block hover:text-atelie-clay">Painel da loja</Link>
-                ) : !isSingleStore ? (
+                ) : !single ? (
                   <Link href="/seller/onboarding" onClick={() => setMenuOpen(false)} className="block hover:text-atelie-clay">Venda seu artesanato</Link>
                 ) : null}
                 {user?.is_platform_admin && (
@@ -213,7 +218,7 @@ export function SiteHeader({ transparentOnTop = false }: { transparentOnTop?: bo
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   placeholder={brand.search.placeholder}
-                  aria-label={`Buscar no ${brand.shopNoun}`}
+                  aria-label="Buscar produtos"
                   className="min-w-0 flex-1 bg-transparent font-serif text-2xl sm:text-4xl text-atelie-ink outline-none placeholder:text-atelie-ink/30"
                 />
                 <button type="button" onClick={() => setSearchOpen(false)} aria-label="Fechar busca" className={iconBtn}>

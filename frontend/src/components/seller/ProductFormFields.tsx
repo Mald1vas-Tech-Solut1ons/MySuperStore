@@ -14,6 +14,7 @@ type Props = {
   values: ProductFormValues;
   onChange: (patch: Partial<ProductFormValues>) => void;
   categories: CategoryOption[];
+  categoriesReady?: boolean;
   stockLabel?: string;
   stockPlaceholder?: string;
 };
@@ -41,7 +42,7 @@ function groupCategories(categories: CategoryOption[]) {
   return groups;
 }
 
-export function ProductFormFields({ values, onChange, categories, stockLabel = "Estoque", stockPlaceholder = "Ex: 10" }: Props) {
+export function ProductFormFields({ values, onChange, categories, categoriesReady = true, stockLabel = "Estoque", stockPlaceholder = "Ex: 10" }: Props) {
   const groups = useMemo(() => groupCategories(categories), [categories]);
   const selected = categories.find((c) => c.id === values.categoryId);
   const suggestions = specSuggestionsFor(selected?.slug).filter(
@@ -77,7 +78,7 @@ export function ProductFormFields({ values, onChange, categories, stockLabel = "
           value={values.name}
           onChange={(e) => onChange({ name: e.target.value })}
           className={input}
-          placeholder="Ex: Bolsa Boho de macramê cru"
+          placeholder="Ex: Camiseta básica de algodão"
         />
       </div>
 
@@ -110,7 +111,9 @@ export function ProductFormFields({ values, onChange, categories, stockLabel = "
               </div>
             </div>
           ))}
-          {groups.length === 0 && <p className="text-xs text-neutral-500 italic">Carregando categorias...</p>}
+          {groups.length === 0 && (categoriesReady
+            ? <p className="text-sm text-neutral-400">Sua loja ainda não tem categorias. <a href="/seller/dashboard/categories" className="text-[#E6B53C] underline">Criar a primeira</a></p>
+            : <p className="text-xs text-neutral-500 italic">Carregando categorias...</p>)}
         </div>
       </div>
 
@@ -132,11 +135,13 @@ export function ProductFormFields({ values, onChange, categories, stockLabel = "
           </div>
         </div>
         <div>
-          <label className={label}>{stockLabel}</label>
+          <label className={label}>{values.hasGrid ? "Estoque total" : stockLabel}</label>
           <input
             type="number"
             min="0"
             value={values.stock}
+            disabled={values.hasGrid}
+            title={values.hasGrid ? "Produto com tamanhos ou cores: mude em Tamanhos, cores e custo" : undefined}
             onChange={(e) => onChange({ stock: e.target.value })}
             className={`${input} font-mono`}
             placeholder={stockPlaceholder}
@@ -151,13 +156,13 @@ export function ProductFormFields({ values, onChange, categories, stockLabel = "
           value={values.description}
           onChange={(e) => onChange({ description: e.target.value })}
           className={`${input} resize-none`}
-          placeholder="Conte como a peça é feita, o fio usado, para quem combina, diferenciais..."
+          placeholder="Conte do que é feito, para quem serve, medidas e diferenciais..."
         />
       </div>
 
       <div>
         <label className={`${label} mb-2 flex justify-between items-center`}>
-          Características da peça
+          Características do produto
           <button type="button" onClick={() => addSpec()} className="text-[#E6B53C] hover:text-[#B38F25] flex items-center gap-1 normal-case tracking-normal">
             <Plus className="w-3 h-3" /> Adicionar campo
           </button>
@@ -175,7 +180,7 @@ export function ProductFormFields({ values, onChange, categories, stockLabel = "
                 value={s.attribute_value}
                 onChange={(e) => setSpec(idx, "attribute_value", e.target.value)}
                 className="flex-1 px-3 py-2 bg-white/5 border border-white/10 rounded-xl text-white text-sm focus:border-[#E6B53C] outline-none"
-                placeholder="Ex: Fio de algodão cru"
+                placeholder="Ex: 100% algodão"
               />
               <button
                 type="button"
@@ -210,7 +215,7 @@ export function ProductFormFields({ values, onChange, categories, stockLabel = "
           <Package className="w-4 h-4 text-[#E6B53C]" /> Embalagem e envio
         </p>
         <p className="text-xs text-neutral-500 mt-1 mb-3">
-          Peso e medidas da peça já embalada. Entram no cálculo do frete — sem eles usamos o mínimo
+          Peso e medidas do produto já embalado. Entram no cálculo do frete — sem eles usamos o mínimo
           (300 g, 16×11×2 cm) e o frete pode ficar abaixo do real.
           {selected && PACKAGE_PRESETS[selected.slug] ? " Os valores sugeridos são uma estimativa: ajuste depois de pesar e medir." : ""}
         </p>

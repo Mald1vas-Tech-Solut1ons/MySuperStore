@@ -1,20 +1,23 @@
+"use client";
+
 import { Lock, Landmark, QrCode, RotateCcw, Truck, MessageCircle } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { brand } from "@/config/brand";
+import { useBrand } from "@/components/StoreProvider";
 
 // Selos de confiança: só afirmações verdadeiras (nada de "certificado"/"blindado").
 type Badge = { icon: LucideIcon; title: string; description: string };
 
-const BADGES: readonly Badge[] = [
+const badgesFor = (shopNoun: string): readonly Badge[] => [
   { icon: Lock, title: "Site protegido", description: "Conexão criptografada (HTTPS)" },
   { icon: Landmark, title: "Pagamento via Efí Bank", description: "Instituição autorizada pelo Banco Central" },
   { icon: QrCode, title: "Pix ou cartão", description: "Aprovação do Pix na hora" },
   { icon: RotateCcw, title: "Troca em até 7 dias", description: "Direito de arrependimento (CDC)" },
   { icon: Truck, title: "Envio rastreado", description: "Para todo o Brasil" },
-  { icon: MessageCircle, title: "Atendimento humano", description: `Fale com o ${brand.shopNoun} no WhatsApp` },
+  { icon: MessageCircle, title: "Atendimento humano", description: shopNoun === "loja" ? "Fale com a loja no WhatsApp" : `Fale com o ${shopNoun} no WhatsApp` },
 ];
 
 export function TrustBadges({ variant = "row", className = "" }: { variant?: "row" | "compact"; className?: string }) {
+  const BADGES = badgesFor(useBrand().shopNoun);
   if (variant === "compact") {
     return (
       <ul aria-label="Garantias de compra" className={`space-y-2 ${className}`}>

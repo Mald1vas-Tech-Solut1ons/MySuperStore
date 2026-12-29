@@ -4,15 +4,17 @@ import { useEffect, useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { X, Star, ShoppingCart, Loader2, Info, ArrowRight, Heart, MessageSquare, Share2, Clock, Zap, MessageCircle, Truck, Flame, Play, Hand, Sparkles } from "lucide-react";
 import { catalogApi, cartApi, wishlistApi, reviewApi, chatApi } from "@/lib/api";
 import { Product, ProductVariant } from "@/types";
 import { useAuthStore } from "@/store/authStore";
 import { useCartStore } from "@/store/cartStore";
 import { useToast } from "@/components/ui/Toast";
-import { CountdownTimer } from "./CountdownTimer";
-import { brand, whatsappLink } from "@/config/brand";
-import { isSingleStore } from "@/config/storeMode";
+import { VariantPicker } from "@/components/storefront/VariantPicker";
+import { useStore } from "@/components/StoreProvider";
+import { whatsappLink } from "@/config/brand";
+import { trackEvent } from "@/lib/track";
 import { installmentsLabel } from "@/lib/storefront";
 import { isMacrameCategory } from "@/lib/macrame";
 
@@ -22,20 +24,31 @@ interface ProductModalProps {
   onClose: () => void;
   /** Abre já no vídeo da peça (link com ?video=1), se ela tiver vídeo. */
   initialVideo?: boolean;
+  /** Página própria do produto (/produto/…): ocupa a tela, sem fundo nem botão de fechar. */
+  page?: boolean;
+  /** Produto já buscado no servidor: o Google e o visitante veem tudo no primeiro carregamento. */
+  initialProduct?: any;
 }
 
-export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: ProductModalProps) {
+const firstImage = (p: any) => (p?.images?.find((i: any) => i.is_primary) ?? p?.images?.[0])?.image ?? null;
+const firstVariant = (p: any) => p?.variants?.find((v: any) => v.is_active && v.stock > 0) ?? p?.variants?.[0] ?? null;
+
+export function ProductModal({ slug, isOpen, onClose, initialVideo = false, page = false, initialProduct }: ProductModalProps) {
+  const { brand, single, catalogOnly } = useStore();
+  // "peça" é a palavra do ateliê; as outras lojas vendem "produto".
+  const say = (craft: string, neutral: string) => (brand.handmade ? craft : neutral);
+  const router = useRouter();
   const [activeSlug, setActiveSlug] = useState(slug);
   const detailsRef = useRef<HTMLDivElement>(null);
-  const [product, setProduct] = useState<any | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [product, setProduct] = useState<any | null>(initialProduct ?? null);
+  const [loading, setLoading] = useState(!initialProduct);
   const { toast } = useToast();
   const { isAuthenticated, user } = useAuthStore();
   
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [selectedImage, setSelectedImage] = useState<string | null>(firstImage(initialProduct));
   // Vídeo da peça (máx. 1, enviado pelo painel da loja): aparece como miniatura ao lado das fotos.
   const [showVideo, setShowVideo] = useState(false);
-  const [selectedVariant, setSelectedVariant] = useState<ProductVariant | null>(null);
+  const [selectedVariant, setSelectedVariant] = useState<ProductVariant | null>(firstVariant(initialProduct));
   const [quantity, setQuantity] = useState(1);
   const [addingToCart, setAddingToCart] = useState(false);
   const [cartMessage, setCartMessage] = useState("");
@@ -50,10 +63,6 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
   const [chatMessages, setChatMessages] = useState<any[]>([]);
   const [chatMessageInput, setChatMessageInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
-  
-  // Q&A States
-  const [questions, setQuestions] = useState<{ id: number; user: string; text: string; reply: string | null; replyBy: string | null; date: string }[]>([]);
-  const [questionInput, setQuestionInput] = useState("");
   
   // Image Zoom states
   const [isZooming, setIsZooming] = useState(false);
@@ -86,7 +95,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
   useEffect(() => {
     if (!isOpen || !activeSlug) return;
     
-    setLoading(true);
+    if (product?.slug !== activeSlug) setLoading(true);
     setCartMessage("");
     setNeedsLogin(false);
     setQuantity(1);
@@ -94,6 +103,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
     
     // Track product view in backend
     catalogApi.track(activeSlug, "view").catch(() => {});
+    trackEvent("product_view", activeSlug);
     
     // Carrega o produto
     catalogApi.product(activeSlug)
@@ -101,20 +111,8 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
         const prod = res.data;
         setProduct(prod);
         setShowVideo(Boolean(initialVideo && activeSlug === slug && prod.video_url));
-        if (prod.images && prod.images.length > 0) {
-          const primary = prod.images.find((img: any) => img.is_primary) || prod.images[0];
-          setSelectedImage(primary.image);
-        }
-        if (prod.variants && prod.variants.length > 0) {
-          const activeVariant = prod.variants.find((v: any) => v.is_active && v.stock > 0) || prod.variants[0];
-          setSelectedVariant(activeVariant);
-        }
-
-        if (prod.is_demo) {
-          setQuestions([{ id: 1, user: "Visitante", text: "O produto vem na caixa original lacrada?", reply: "Olá! Sim, todos os nossos produtos são 100% originais, enviados na caixa lacrada de fábrica com nota fiscal.", replyBy: "Lojista", date: "Hoje" }]);
-        } else {
-          setQuestions([]);
-        }
+        setSelectedImage(firstImage(prod));
+        setSelectedVariant(firstVariant(prod));
 
         // Fetch similar products in same category
         if (prod.category_slug) {
@@ -134,6 +132,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
       .then((res) => setReviews(res.data.results || res.data))
       .catch((err) => console.error("Erro ao carregar avaliações", err));
 
+    if (page) return;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = 'unset';
@@ -145,7 +144,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
     if (!selectedVariant) return;
     if (!isAuthenticated) {
       setNeedsLogin(true);
-      setCartMessage("Entre na sua conta para guardar esta peça no carrinho.");
+      setCartMessage(say("Entre na sua conta para guardar esta peça no carrinho.", "Entre na sua conta para pôr este produto no carrinho."));
       return;
     }
     setAddingToCart(true);
@@ -153,12 +152,13 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
     try {
       await cartApi.addItem(selectedVariant.id, quantity);
       useCartStore.getState().fetchCartCount();
+      trackEvent("add_to_cart", product?.slug);
       setNeedsLogin(false);
-      setCartMessage("Peça adicionada ao carrinho com sucesso!");
+      setCartMessage(say("Peça adicionada ao carrinho com sucesso!", "Produto adicionado ao carrinho com sucesso!"));
       setTimeout(() => setCartMessage(""), 3000);
     } catch (err: any) {
       console.error(err);
-      setCartMessage(err.response?.data?.detail || "Faça login para adicionar ao carrinho.");
+      setCartMessage(err.response?.data?.detail || err.response?.data?.variant_id?.[0] || err.response?.data?.non_field_errors?.[0] || "Não foi possível adicionar. Tente de novo.");
     } finally {
       setAddingToCart(false);
     }
@@ -176,54 +176,57 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
     ? Number(selectedVariant?.effective_price || (promoActive ? product.promotional_price : product.base_price))
     : 0;
   const installments = unitPrice ? installmentsLabel(unitPrice) : "";
-  const showMacrame = !!product && (isSingleStore || isMacrameCategory(product.category_slug));
-  const productLink = product && typeof window !== "undefined" ? `${window.location.origin}/?product=${product.slug}` : "";
+  const showMacrame = !!product && brand.handmade && (single || isMacrameCategory(product.category_slug));
+  const productLink = product && typeof window !== "undefined" ? `${window.location.origin}/produto/${product.slug}` : "";
   const customWhats =
     product && brand.customOrder.enabled
-      ? whatsappLink(`Olá! Quero encomendar "${product.name}" em outra cor ou tamanho. ${productLink}`)
+      ? whatsappLink(brand, `Olá! Quero encomendar "${product.name}" em outra cor ou tamanho. ${productLink}`)
       : "";
+  const askWhats = product ? whatsappLink(brand, `Olá! Tenho interesse em "${product.name}". ${productLink}`) : "";
   const loginHref = `/login?next=${encodeURIComponent(
     typeof window !== "undefined" ? window.location.pathname + window.location.search : "/",
   )}`;
+
+  const Heading = page ? "h1" : "h2";
 
   if (!isOpen) return null;
 
   return (
     <AnimatePresence>
-      <div key="modal-main" className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6">
+      <div key="modal-main" className={page ? "mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8" : "fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6"}>
         {/* Backdrop */}
-        <motion.div
+        {!page && <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
           className="absolute inset-0 bg-atelie-espresso/40 backdrop-blur-sm"
-        />
+        />}
 
         {/* Modal Container */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 20 }}
+          initial={page ? false : { opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="relative w-full max-w-6xl h-[95vh] max-h-[900px] bg-atelie-cream font-atelie text-atelie-ink rounded-3xl shadow-2xl ring-1 ring-black/10 overflow-hidden flex flex-col md:flex-row z-10"
+          className={`relative w-full ${page ? "md:min-h-[70vh]" : "max-w-6xl h-[95vh] max-h-[900px] mx-auto shadow-2xl"} bg-atelie-cream font-atelie text-atelie-ink rounded-3xl ring-1 ring-black/10 overflow-clip flex flex-col md:flex-row z-10`}
         >
           {/* Close Button */}
-          <button
+          {!page && <button
             onClick={onClose}
             aria-label="Fechar"
             className="absolute top-4 right-4 z-20 p-2 rounded-full bg-atelie-cream/80 backdrop-blur-md ring-1 ring-black/10 text-atelie-ink/70 hover:text-atelie-ink hover:bg-atelie-cream transition-colors"
           >
             <X className="h-5 w-5" />
-          </button>
+          </button>}
 
           {loading ? (
             <div className="w-full h-full flex flex-col items-center justify-center gap-4">
               <Loader2 className="h-10 w-10 animate-spin text-atelie-clay" />
-              <p className="text-atelie-ink/60">Carregando a peça…</p>
+              <p className="text-atelie-ink/60">Carregando…</p>
             </div>
           ) : !product ? (
             <div className="w-full p-10 text-center">
-              <p className="font-serif text-2xl text-atelie-ink">Peça não encontrada.</p>
+              <p className="font-serif text-2xl text-atelie-ink">{say("Peça não encontrada.", "Produto não encontrado.")}</p>
             </div>
           ) : (
             <>
@@ -242,7 +245,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                       muted
                       playsInline
                       preload="metadata"
-                      aria-label={`Vídeo da peça ${product.name}`}
+                      aria-label={`Vídeo: ${product.name}`}
                       className="absolute inset-0 w-full h-full object-contain"
                     />
                   </div>
@@ -262,7 +265,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-atelie-ink/50">
-                      Esta peça ainda não tem foto
+                      Ainda sem foto
                     </div>
                   )}
                   {product.video_url && (
@@ -291,7 +294,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                       <button
                         type="button"
                         onClick={() => { setShowVideo(true); setIsZooming(false); setZoomStyle({}); }}
-                        aria-label="Ver vídeo da peça"
+                        aria-label="Ver vídeo"
                         aria-pressed={showVideo}
                         className={`relative w-14 h-14 md:w-20 md:h-20 rounded-lg overflow-hidden border-2 shrink-0 transition-all bg-black ${
                           showVideo ? "border-atelie-clay" : "border-transparent hover:border-atelie-clay/50"
@@ -341,9 +344,9 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                       ) : null}
                     </div>
                     
-                    <h2 className="font-serif text-3xl md:text-4xl text-atelie-ink leading-[1.05] pr-10">
+                    <Heading className="font-serif text-3xl md:text-4xl text-atelie-ink leading-[1.05] pr-10">
                       {product.name}
-                    </h2>
+                    </Heading>
                     
                     <div className="absolute top-0 right-0 flex items-center gap-2">
                       <button
@@ -368,7 +371,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                           }
                         }}
                         className="p-2 rounded-full text-atelie-ink/60 hover:text-atelie-clay hover:bg-atelie-clay/10 transition-colors"
-                        title="Falar com o Vendedor"
+                        title="Falar com a loja" aria-label="Falar com a loja"
                       >
                         <MessageSquare className="h-5 w-5" />
                       </button>
@@ -383,13 +386,13 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                           }
                         }}
                         className="p-2 rounded-full text-atelie-ink/60 hover:text-rose-600 hover:bg-rose-500/10 transition-colors"
-                        title="Adicionar aos Favoritos"
+                        title="Adicionar aos favoritos" aria-label="Adicionar aos favoritos"
                       >
                         <Heart className="h-5 w-5" />
                       </button>
                       <button
                         onClick={async () => {
-                          const url = `${window.location.origin}/s/${product.seller_slug}?product=${product.slug}${showVideo ? "&video=1" : ""}`;
+                          const url = `${window.location.origin}/produto/${product.slug}${showVideo ? "?video=1" : ""}`;
                           try {
                             if (navigator.clipboard && window.isSecureContext) {
                               await navigator.clipboard.writeText(url);
@@ -402,14 +405,14 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                           }
                         }}
                         className="p-2 rounded-full text-atelie-ink/60 hover:text-atelie-clay hover:bg-atelie-clay/10 transition-colors"
-                        title="Compartilhar Produto"
+                        title="Compartilhar" aria-label="Compartilhar"
                       >
                         <Share2 className="h-5 w-5" />
                       </button>
                     </div>
                   
                     {/* Loja própria: sem "vendido por" — a peça é do ateliê. */}
-                    {!isSingleStore && (
+                    {!single && (
                       <p className="text-sm text-atelie-ink/60 mt-2 flex items-center gap-2">
                         Vendido por <Link href={`/s/${product.seller_slug}`} onClick={onClose} className="font-medium text-atelie-ink underline decoration-atelie-clay/40 underline-offset-4 hover:text-atelie-clay transition-colors">{product.seller_name}</Link>
                       </p>
@@ -468,36 +471,13 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                         Escolha a opção
                         {selectedVariant?.stock === 0 && <span className="text-xs text-destructive bg-destructive/10 px-2 py-0.5 rounded-full">Esgotado</span>}
                       </label>
-                      <div className="flex flex-wrap gap-2">
-                        {product.variants.map((variant: any) => {
-                          const attrs = variant.attributes.map((a: any) => a.value).join(", ");
-                          const label = attrs || "Padrão";
-                          const isSelected = selectedVariant?.id === variant.id;
-                          const isOutOfStock = variant.stock === 0;
-
-                          return (
-                            <button
-                              key={variant.id}
-                              onClick={() => setSelectedVariant(variant)}
-                              className={`px-4 py-2 rounded-full text-sm font-medium border transition-all ${
-                                isSelected 
-                                  ? "border-atelie-ink bg-atelie-ink text-atelie-cream" 
-                                  : isOutOfStock 
-                                    ? "border-border/30 bg-muted/30 text-muted-foreground opacity-60 cursor-not-allowed"
-                                    : "border-black/15 hover:border-atelie-ink text-atelie-ink"
-                              }`}
-                            >
-                              {label}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <VariantPicker<ProductVariant> variants={product.variants} selected={selectedVariant} onSelect={setSelectedVariant} />
                       {selectedVariant && (
                         <div className="flex flex-col gap-2 mt-2">
                           {selectedVariant.stock === 1 ? (
                             <p className="text-xs text-atelie-ink/60 flex items-center gap-1.5 ml-1">
                               <Info className="h-3.5 w-3.5" />
-                              Peça única: feita à mão, esta é a única disponível.
+                              {say("Peça única: feita à mão, esta é a única disponível.", "Última unidade disponível.")}
                             </p>
                           ) : selectedVariant.stock > 1 ? (
                             <p className="text-xs text-atelie-ink/60 flex items-center gap-1.5 ml-1">
@@ -513,7 +493,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                   {/* Description */}
                   {product.description && (
                     <div className="space-y-4">
-                      <h3 className="font-serif text-2xl text-atelie-ink">Sobre a peça</h3>
+                      <h3 className="font-serif text-2xl text-atelie-ink">{say("Sobre a peça", "Sobre o produto")}</h3>
                       <p className="text-[15px] text-atelie-ink/75 leading-relaxed whitespace-pre-wrap">
                         {product.description}
                       </p>
@@ -530,7 +510,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                         <div className="flex items-start gap-2">
                           <Clock className="w-4 h-4 mt-0.5 shrink-0" />
                           <span>
-                            <strong className="font-medium text-atelie-ink">Feita à mão:</strong> preparo de até{" "}
+                            <strong className="font-medium text-atelie-ink">{say("Feita à mão:", "Preparo:")}</strong> {say("preparo de", "")} até{" "}
                             {Number(product.estimated_delivery_days)} {Number(product.estimated_delivery_days) === 1 ? "dia útil" : "dias úteis"},
                             mais o prazo de envio calculado pelo seu CEP no carrinho.
                           </span>
@@ -560,7 +540,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                     if (rows.length === 0) return null;
                     return (
                       <div className="bg-white/55 rounded-2xl p-4 ring-1 ring-black/5">
-                        <h4 className="text-[11px] uppercase tracking-[0.18em] mb-3 text-atelie-clay">Características da peça</h4>
+                        <h4 className="text-[11px] uppercase tracking-[0.18em] mb-3 text-atelie-clay">Características</h4>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-sm">
                           {rows.map((row, idx) => (
                             <div key={idx} className="flex justify-between gap-3 border-b border-black/10 pb-1">
@@ -595,7 +575,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                     
                     {reviews.length === 0 ? (
                       <p className="text-sm text-atelie-ink/60 bg-white/40 p-4 rounded-2xl ring-1 ring-black/5 text-center">
-                        Ainda não há avaliações desta peça. Quem comprar poderá avaliar depois de receber.
+                        Ainda não há avaliações. Quem comprar poderá avaliar depois de receber.
                       </p>
                     ) : (
                       <div className="space-y-4 max-h-80 overflow-y-auto pr-2 scrollbar-hide">
@@ -624,7 +604,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                 {/* Peças relacionadas (dados reais da API) */}
                 <div className={`p-6 md:p-8 border-t border-black/10 bg-atelie-sand/40 ${similarProducts.length === 0 ? "hidden" : ""}`}>
                   <div className="flex items-center justify-between mb-4">
-                    <h3 className="font-serif text-2xl text-atelie-ink">Combina com</h3>
+                    <h3 className="font-serif text-2xl text-atelie-ink">{say("Combina com", "Veja também")}</h3>
                   </div>
                   <div className="flex gap-4 overflow-x-auto pb-4 snap-x">
                     {similarProducts.length === 0 ? (
@@ -635,6 +615,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                         onClick={() => {
                           catalogApi.track(item.slug, "click").catch(() => {});
                           // Troca a peça aqui mesmo (sem abrir outra aba) e volta ao topo do painel.
+                          if (page) { router.push(`/produto/${item.slug}`); return; }
                           setActiveSlug(item.slug);
                           detailsRef.current?.scrollTo({ top: 0 });
                         }}
@@ -672,6 +653,15 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                     </div>
                   )}
 
+                  {catalogOnly ? (
+                    askWhats ? (
+                      <a href={askWhats} target="_blank" rel="noopener noreferrer" className="flex h-12 items-center justify-center gap-2 rounded-full bg-atelie-ink text-sm font-medium text-atelie-cream transition-colors hover:bg-atelie-clay">
+                        <MessageCircle aria-hidden className="h-4 w-4" /> Pedir pelo WhatsApp
+                      </a>
+                    ) : (
+                      <p className="text-center text-sm text-atelie-ink/70">Vendas pelo atendimento da loja.</p>
+                    )
+                  ) : (
                   <div className="flex gap-3 items-center">
                     <div className="w-20 space-y-1 shrink-0">
                       <label className="text-[11px] text-atelie-ink/60">Quantidade</label>
@@ -697,9 +687,10 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                       ) : (
                         <ShoppingCart className="h-4 w-4" />
                       )}
-                      {selectedVariant?.stock === 0 ? "Esgotada" : addingToCart ? "Adicionando..." : "Adicionar ao carrinho"}
+                      {selectedVariant?.stock === 0 ? say("Esgotada", "Esgotado") : addingToCart ? "Adicionando..." : "Adicionar ao carrinho"}
                     </button>
                   </div>
+                  )}
                 </div>
 
               </div>
@@ -719,7 +710,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
             {/* Header */}
             <div className="p-4 border-b border-border bg-gradient-to-r from-primary/10 to-transparent flex items-center justify-between">
               <div>
-                <h4 className="font-bold text-sm">Falar com o Vendedor</h4>
+                <h4 className="font-bold text-sm">Falar com a loja</h4>
                 <p className="text-xs text-muted-foreground truncate max-w-[200px]">
                   Loja: {product?.seller_name}
                 </p>
@@ -755,7 +746,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false }: Pr
                         className={`p-3 rounded-2xl text-xs leading-relaxed ${
                           isMe
                             ? "bg-primary text-primary-foreground rounded-tr-none"
-                            : "bg-white/[0.04] text-white rounded-tl-none border border-white/[0.04]"
+                            : "bg-black/[0.05] text-foreground rounded-tl-none border border-border"
                         }`}
                       >
                         {msg.message}

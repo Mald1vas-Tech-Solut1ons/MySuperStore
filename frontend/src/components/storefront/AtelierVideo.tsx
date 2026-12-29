@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import { Pause, Play, Volume2, VolumeX } from "lucide-react";
-import { brand, type Film } from "@/config/brand";
+import { useBrand } from "@/components/StoreProvider";
+import type { Film } from "@/config/brand";
 import { youtubeId } from "@/lib/storefront";
 
-const steps = brand.video.steps;
-const films = brand.video.films;
-
 export function AtelierVideo({ videoUrl, fileUrl }: { videoUrl?: string | null; fileUrl?: string | null }) {
+  const brand = useBrand();
+  const { steps, films } = brand.video;
   const reduced = useReducedMotion();
   const [playing, setPlaying] = useState(false);
   const youtube = youtubeId(videoUrl ?? null);
@@ -20,6 +20,9 @@ export function AtelierVideo({ videoUrl, fileUrl }: { videoUrl?: string | null; 
     viewport: { once: true, amount: 0.25 },
     transition: { duration: 0.7, delay, ease: "easeOut" as const },
   });
+
+  // Loja sem nenhum vídeo não promete "em breve".
+  if (!brand.handmade && !films.length && !youtube && !fileUrl) return null;
 
   return (
     <section className="bg-atelie-espresso text-atelie-cream py-20 sm:py-28">
@@ -40,7 +43,7 @@ export function AtelierVideo({ videoUrl, fileUrl }: { videoUrl?: string | null; 
               href="#colecao"
               className="mt-7 inline-flex h-12 items-center rounded-full bg-atelie-cream px-6 text-sm font-medium text-atelie-ink transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atelie-clay"
             >
-              Ver peças
+              {brand.handmade ? "Ver peças" : "Ver produtos"}
             </Link>
           </motion.div>
 
@@ -111,6 +114,7 @@ export function AtelierVideo({ videoUrl, fileUrl }: { videoUrl?: string | null; 
 // Filmes de marca: tocam mudos, em sequência, só enquanto a seção está na tela.
 // Com "movimento reduzido" nada começa sozinho — o vídeo espera o clique.
 function BrandFilms({ films }: { films: Film[] }) {
+  const brand = useBrand();
   const reduced = useReducedMotion();
   const frameRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);

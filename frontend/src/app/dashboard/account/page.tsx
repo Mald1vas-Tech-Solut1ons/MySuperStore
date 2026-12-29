@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/components/ui/Toast";
+import { TwoFactorCard } from "@/components/panel/TwoFactorCard";
 
 interface Address {
   id: string;
@@ -34,7 +35,7 @@ const LABEL_OPTIONS = [
   { id: "Outro", icon: Building2 },
 ];
 
-type Tab = "perfil" | "preferencias" | "enderecos" | "pagamentos" | "seguranca";
+type Tab = "perfil" | "preferencias" | "enderecos" | "seguranca";
 
 export default function AccountDashboardPage() {
   const { user, updateUser } = useAuthStore();
@@ -298,7 +299,6 @@ export default function AccountDashboardPage() {
     { id: "perfil", label: "Dados Pessoais", icon: User },
     { id: "preferencias", label: "Bio & Preferências", icon: Heart },
     { id: "enderecos", label: "Endereços", icon: MapPin },
-    { id: "pagamentos", label: "Cartões", icon: CreditCard },
     { id: "seguranca", label: "Segurança", icon: ShieldCheck },
   ];
 
@@ -552,72 +552,6 @@ export default function AccountDashboardPage() {
               </div>
             )}
 
-            {/* ═══════════ PAGAMENTOS (NOVO CRUD FAKE/PREMIUM) ═══════════ */}
-            {activeTab === "pagamentos" && (
-              <div className="p-6 md:p-8 rounded-3xl border border-border/50 bg-card/40 backdrop-blur-sm shadow-xl space-y-8">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-2xl font-display font-bold mb-1">Meus Cartões</h2>
-                    <p className="text-muted-foreground text-sm">Gerencie suas formas de pagamento de forma segura.</p>
-                  </div>
-                  <button
-                    className="px-5 py-2.5 rounded-xl bg-blue-500/10 text-blue-500 font-bold hover:bg-blue-500 hover:text-foreground transition-all flex items-center gap-2"
-                    onClick={() => toast("Adicionar cartão em breve!", "info")}
-                  >
-                    <Plus className="w-5 h-5" /> Adicionar Cartão
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {/* Cartão Fake 1 */}
-                  <div className="relative p-6 rounded-2xl bg-gradient-to-br from-neutral-800 to-black border border-neutral-700 text-white shadow-xl overflow-hidden group">
-                    <div className="absolute top-0 right-0 p-4 opacity-20 group-hover:opacity-40 transition-opacity">
-                      <CreditCard className="w-32 h-32 rotate-12 translate-x-8 -translate-y-8" />
-                    </div>
-                    <div className="relative z-10">
-                      <div className="flex justify-between items-start mb-8">
-                        <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/2/2a/Mastercard-logo.svg/1280px-Mastercard-logo.svg.png" alt="Mastercard" className="h-8 object-contain" />
-                        <span className="bg-black/[0.04] text-foreground text-[10px] font-bold px-2 py-1 rounded-full uppercase tracking-wider backdrop-blur-md">Principal</span>
-                      </div>
-                      <div className="space-y-1 mb-4">
-                        <p className="font-mono text-lg tracking-widest text-white/90">**** **** **** 4821</p>
-                      </div>
-                      <div className="flex justify-between items-end">
-                        <div>
-                          <p className="text-[10px] text-white/60 uppercase tracking-widest">Titular</p>
-                          <p className="font-semibold text-sm uppercase">{profile.first_name || "NOME"} {profile.last_name || "SOBRENOME"}</p>
-                        </div>
-                        <div>
-                          <p className="text-[10px] text-white/60 uppercase tracking-widest">Validade</p>
-                          <p className="font-semibold text-sm">12/28</p>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="absolute inset-0 bg-black/5 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3 z-20 backdrop-blur-sm">
-                      <button className="p-3 bg-black/[0.04] rounded-full hover:bg-black/[0.04] transition-colors text-foreground" title="Editar">
-                        <Edit2 className="w-5 h-5" />
-                      </button>
-                      <button className="p-3 bg-red-500/80 rounded-full hover:bg-red-500 transition-colors text-white" title="Remover">
-                        <Trash2 className="w-5 h-5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Espaço para novo cartão */}
-                  <button 
-                    onClick={() => toast("Adicionar cartão em breve!", "info")}
-                    className="p-6 flex flex-col items-center justify-center text-center rounded-2xl border-2 border-dashed border-border/60 bg-secondary/10 hover:bg-secondary/30 hover:border-primary/50 transition-all group"
-                  >
-                    <div className="w-12 h-12 rounded-full bg-secondary flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-                      <Plus className="w-6 h-6 text-muted-foreground group-hover:text-primary transition-colors" />
-                    </div>
-                    <h3 className="font-bold">Adicionar novo cartão</h3>
-                    <p className="text-xs text-muted-foreground mt-1">Cartão de Crédito ou Débito</p>
-                  </button>
-                </div>
-              </div>
-            )}
-
             {/* ═══════════ SEGURANÇA ═══════════ */}
             {activeTab === "seguranca" && (
               <div className="p-6 md:p-8 rounded-3xl border border-border/50 bg-card/40 backdrop-blur-sm shadow-xl space-y-8">
@@ -658,6 +592,7 @@ export default function AccountDashboardPage() {
                     Atualizar Senha
                   </button>
                 </form>
+                <TwoFactorCard />
               </div>
             )}
 

@@ -24,7 +24,7 @@ export interface Category {
 
 export interface AttributeValue {
   id: number;
-  attribute: string;
+  attribute_name: string;
   value: string;
 }
 

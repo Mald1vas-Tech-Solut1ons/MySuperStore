@@ -1,4 +1,5 @@
-// Identidade da loja, 100% configurável por env (modo loja única: uma instalação por cliente).
+// Identidade da loja. `envBrand` é a deste site (configurável por env); cada loja com domínio próprio
+// tem a dela no banco e chega pronta por config/store.ts. Componentes leem sempre de useBrand().
 // Sem env nenhuma, tudo cai no padrão do Ateliê Eli Trassi — o site em produção não muda.
 // Regra do Next.js: cada NEXT_PUBLIC_* precisa ser lida de forma LITERAL para entrar no bundle.
 
@@ -7,6 +8,8 @@ export type LookbookItem = { src: string; alt: string };
 export type Film = { src: string; poster: string; label: string };
 
 export type Brand = {
+  /** Textos de produção artesanal ("feita à mão", cuidados com o fio). Loja nova usa textos neutros. */
+  handmade: boolean;
   name: string;
   fullName: string;
   tagline: string;
@@ -26,7 +29,10 @@ export type Brand = {
   chat: { greeting: string; chips: string[] };
   video: { eyebrow: string; title: string; titleEmphasis: string; text: string; caption: string; steps: string[]; films: Film[] };
   customOrder: { enabled: boolean; text: string };
-  images: { hero: string; heroAlt: string; lookbook: LookbookItem[]; detail: string; detailAlt: string; ogAlt: string };
+  images: {
+    hero: string; heroAlt: string; lookbook: LookbookItem[]; detail: string; detailAlt: string; ogAlt: string;
+    logo: string; favicon: string;
+  };
   legal: { name: string; document: string; address: string; email: string };
   credit: { label: string; url: string };
 };
@@ -90,7 +96,8 @@ const name = str(process.env.NEXT_PUBLIC_BRAND_NAME, "Ateliê Eli Trassi");
 const location = str(process.env.NEXT_PUBLIC_BRAND_LOCATION, "Vila Galvão · Guarulhos, SP");
 const shipping = str(process.env.NEXT_PUBLIC_BRAND_SHIPPING, "Enviamos para todo o Brasil");
 
-export const brand: Brand = {
+export const envBrand: Brand = {
+  handmade: true,
   name,
   fullName: str(process.env.NEXT_PUBLIC_BRAND_FULL_NAME, "Ateliê Eli Trassi Macramê"),
   tagline: str(process.env.NEXT_PUBLIC_BRAND_TAGLINE, "Macramê feito à mão, nó a nó"),
@@ -174,6 +181,8 @@ export const brand: Brand = {
     detail: str(process.env.NEXT_PUBLIC_BRAND_DETAIL_IMAGE, "/brand/atelie/caracol-dourada.webp"),
     detailAlt: str(process.env.NEXT_PUBLIC_BRAND_DETAIL_ALT, "Detalhe de uma bolsa de macramê feita à mão"),
     ogAlt: str(process.env.NEXT_PUBLIC_BRAND_OG_ALT, "Bolsa Caracol em macramê do Ateliê Eli Trassi"),
+    logo: "",
+    favicon: "",
   },
   // Rodapé legal (Decreto 7.962/2013): só aparece o que for preenchido.
   legal: {
@@ -188,7 +197,7 @@ export const brand: Brand = {
   },
 };
 
-export const whatsappLink = (text: string) =>
+export const whatsappLink = (brand: Brand, text: string) =>
   brand.whatsapp ? `https://wa.me/${brand.whatsapp}?text=${encodeURIComponent(text)}` : "";
 
 // "CPF 123.456.789-00" / "CNPJ 12.345.678/0001-00"; outro tamanho volta como veio; vazio → "".
@@ -200,4 +209,4 @@ export function legalDocumentLabel(raw: string): string {
   return t;
 }
 
-export const hasLegalInfo = Boolean(brand.legal.name || brand.legal.document || brand.legal.address || brand.legal.email);
+export const hasLegalInfo = ({ legal }: Brand) => Boolean(legal.name || legal.document || legal.address || legal.email);

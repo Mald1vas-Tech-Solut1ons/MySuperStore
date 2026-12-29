@@ -5,14 +5,15 @@ export const dynamic = "force-dynamic";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { Plus, Package, Loader2, X, DollarSign, Trash2, Eye, EyeOff, ImageOff, CheckCircle2, AlertTriangle, ArrowLeft, Edit, Zap } from "lucide-react";
+import { Plus, Package, Loader2, X, DollarSign, Trash2, Eye, EyeOff, ImageOff, CheckCircle2, AlertTriangle, ArrowLeft, Edit, Zap, Ruler } from "lucide-react";
 import { Header } from "@/components/Header";
 import { BrandLoader } from "@/components/ui/BrandLoader";
-import { sellerDashboardApi, catalogApi } from "@/lib/api";
+import { sellerDashboardApi, sellerApi, catalogApi } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import { ProductMediaUploader, UploaderImage } from "@/components/seller/ProductMediaUploader";
 import { ProductFormFields, CategoryOption } from "@/components/seller/ProductFormFields";
 import { ProductFormValues, emptyProductForm, productToForm, toProductPayload } from "@/lib/productForm";
+import { VariantGrid } from "@/components/seller/VariantGrid";
 import { useToast } from "@/components/ui/Toast";
 import Confetti from "react-confetti";
 
@@ -36,10 +37,11 @@ export default function SellerProductsPage() {
   const [products, setProducts] = useState<SellerProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const [categoriesReady, setCategoriesReady] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
 
   // Modal: "create" (formulário) → "media" (uploader); "media" direto; "promo"; "edit"
-  const [modalStep, setModalStep] = useState<null | "create" | "media" | "promo" | "edit">(null);
+  const [modalStep, setModalStep] = useState<null | "create" | "media" | "promo" | "edit" | "grid">(null);
   const [activeProductId, setActiveProductId] = useState<string | null>(null);
   const [activeProduct, setActiveProduct] = useState<SellerProduct | null>(null);
   const [initialImages, setInitialImages] = useState<UploaderImage[]>([]);
@@ -75,9 +77,15 @@ export default function SellerProductsPage() {
       return;
     }
     fetchProducts();
-    catalogApi.getCategories()
-      .then((res) => setCategories(res.data.results || res.data))
-      .catch(() => {});
+    // Loja exclusiva escolhe entre as próprias; as outras também veem as categorias da plataforma.
+    Promise.all([sellerApi.categories.list(), sellerApi.storefront.get(), catalogApi.getCategories()])
+      .then(([mine, conf, all]) => {
+        const own: CategoryOption[] = mine.data.filter((c: any) => c.is_active);
+        const others: CategoryOption[] = conf.data.exclusive ? [] : all.data.results || all.data;
+        setCategories([...own, ...others.filter((c) => !own.some((o) => o.id === c.id))]);
+      })
+      .catch(() => {})
+      .finally(() => setCategoriesReady(true));
   }, [_hydrated, isAuthenticated]);
 
   const openCreate = () => {
@@ -101,7 +109,7 @@ export default function SellerProductsPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.categoryId) {
-      setFormError("Escolha a categoria da peça.");
+      setFormError("Escolha a categoria do produto.");
       return;
     }
     setSaving(true);
@@ -183,7 +191,7 @@ export default function SellerProductsPage() {
     e.preventDefault();
     if (!activeProductId) return;
     if (!form.categoryId) {
-      setFormError("Escolha a categoria da peça.");
+      setFormError("Escolha a categoria do produto.");
       return;
     }
     setSaving(true);
@@ -306,7 +314,15 @@ export default function SellerProductsPage() {
                       onClick={() => openMedia(p.id)}
                       className="flex-grow text-sm font-semibold py-2 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
                     >
-                      Mídia
+                      Fotos
+                    </button>
+                    <button
+                      onClick={() => { setActiveProduct(p); setModalStep("grid"); }}
+                      title="Tamanhos, cores e custo"
+                      aria-label={`Tamanhos, cores e custo de ${p.name}`}
+                      className="p-2 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 transition-colors"
+                    >
+                      <Ruler className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => openEdit(p)}
@@ -373,7 +389,7 @@ export default function SellerProductsPage() {
             />
             <motion.div
               initial={{ opacity: 0, scale: 0.96, y: 16 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96 }}
-              className="relative z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-[#0A0A15] border border-white/10 rounded-3xl p-6 md:p-8 text-neutral-200"
+              className={`relative z-10 w-full ${modalStep === "grid" ? "max-w-4xl" : "max-w-2xl"} max-h-[90vh] overflow-y-auto bg-[#0A0A15] border border-white/10 rounded-3xl p-6 md:p-8 text-neutral-200`}
             >
               <button onClick={() => setModalStep(null)} className="absolute top-4 right-4 p-2 rounded-full hover:bg-white/10 text-neutral-400 hover:text-white">
                 <X className="w-5 h-5" />
@@ -389,7 +405,7 @@ export default function SellerProductsPage() {
                     </div>
                   )}
                   <form onSubmit={handleCreate} className="space-y-4">
-                    <ProductFormFields values={form} onChange={patchForm} categories={categories} />
+                    <ProductFormFields values={form} onChange={patchForm} categories={categories} categoriesReady={categoriesReady} />
                     <button type="submit" disabled={saving}
                       className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#E6B53C] to-[#B38F25] text-black font-black hover:opacity-90 flex items-center justify-center gap-2 disabled:opacity-50">
                       {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : <Plus className="w-5 h-5" />}
@@ -434,7 +450,7 @@ export default function SellerProductsPage() {
                     </div>
                   )}
                   <form onSubmit={handleEdit} className="space-y-4">
-                    <ProductFormFields values={form} onChange={patchForm} categories={categories} stockLabel="Estoque (Opcional)" stockPlaceholder="Mudar estoque base" />
+                    <ProductFormFields values={form} onChange={patchForm} categories={categories} categoriesReady={categoriesReady} stockLabel="Estoque (Opcional)" stockPlaceholder="Mudar estoque base" />
                     <button type="submit" disabled={saving}
                       className="w-full py-3.5 mt-2 rounded-xl bg-gradient-to-r from-[#E6B53C] to-[#B38F25] text-black font-black hover:opacity-90 flex items-center justify-center gap-2 disabled:opacity-50">
                       {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : <CheckCircle2 className="w-5 h-5" />}
@@ -444,10 +460,18 @@ export default function SellerProductsPage() {
                 </>
               )}
 
+              {modalStep === "grid" && activeProduct && (
+                <>
+                  <h2 className="text-2xl font-black text-white mb-1">Tamanhos, cores e custo</h2>
+                  <p className="text-sm text-neutral-400 mb-6">{activeProduct.name}</p>
+                  <VariantGrid productId={activeProduct.id} basePrice={activeProduct.base_price} onSaved={fetchProducts} />
+                </>
+              )}
+
               {modalStep === "promo" && activeProduct && (
                 <>
                   <h2 className="text-2xl font-black text-white mb-1 flex items-center gap-2"><Zap className="text-yellow-400 w-6 h-6" /> Promover Produto</h2>
-                  <p className="text-sm text-neutral-400 mb-6">Ofereça um desconto de pelo menos 10% para que ele seja notificado aos clientes e listado nas <strong>SUPER OFERTAS</strong>!</p>
+                  <p className="text-sm text-neutral-400 mb-6">Ofereça um desconto de pelo menos 10% para o preço antigo aparecer riscado na loja até o fim da promoção.</p>
                   
                   {formError && (
                     <div className="mb-4 text-sm px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-300 flex items-center gap-2">

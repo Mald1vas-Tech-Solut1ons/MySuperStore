@@ -183,7 +183,8 @@ class SellerProductViewSet(viewsets.ModelViewSet):
             stock = max(0, int(self.request.data.get("initial_stock") or 0))
         except (TypeError, ValueError):
             stock = 0
-        variants = list(product.variants.all())
+        # Linha já vendida que saiu da grade fica só desligada e não conta.
+        variants = list(product.variants.filter(is_active=True)) or list(product.variants.all()[:1])
         if len(variants) <= 1:
             variant = variants[0] if variants else None
             if variant:

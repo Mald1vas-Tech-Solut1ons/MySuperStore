@@ -102,9 +102,11 @@ function SellerDashboard() {
     }
   }, [isAuthenticated, user, router]);
 
+  // Atalho do painel novo: /seller?tab=devolucoes
   useEffect(() => {
-
-  }, [searchParams, router]);
+    const tab = searchParams.get("tab");
+    if (tab) setActiveTab(tab);
+  }, [searchParams]);
 
   // Chat Polling
   useEffect(() => {

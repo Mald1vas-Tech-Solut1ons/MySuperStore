@@ -24,9 +24,13 @@ export function ProductCard({ product, onOpen, index = 0 }: ProductCardProps) {
       viewport={{ once: true, amount: 0.2 }}
       transition={{ duration: 0.55, delay: Math.min(index, 8) * 0.05, ease: "easeOut" }}
     >
-      <button
-        type="button"
-        onClick={() => onOpen(product.slug)}
+      <a
+        href={`/produto/${product.slug}`}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+          e.preventDefault();
+          onOpen(product.slug);
+        }}
         aria-label={`Ver ${product.name}${product.has_video ? " (tem vídeo)" : ""}`}
         className="group block w-full rounded-3xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-atelie-clay focus-visible:ring-offset-2 focus-visible:ring-offset-atelie-cream"
       >
@@ -58,7 +62,7 @@ export function ProductCard({ product, onOpen, index = 0 }: ProductCardProps) {
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-3 bottom-3 hidden translate-y-2 rounded-full bg-atelie-cream/95 px-4 py-2 text-center text-xs font-medium text-atelie-ink opacity-0 transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100 md:block"
           >
-            Ver peça
+            Ver detalhes
           </span>
         </div>
 
@@ -75,7 +79,7 @@ export function ProductCard({ product, onOpen, index = 0 }: ProductCardProps) {
           </p>
           {installments && <p className="mt-0.5 text-xs text-atelie-ink/55">{installments}</p>}
         </div>
-      </button>
+      </a>
     </motion.div>
   );
 }

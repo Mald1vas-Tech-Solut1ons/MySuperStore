@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 import { useEffect, useState, useRef } from "react";
 import { useAuthStore } from "@/store/authStore";
 import { useRouter } from "next/navigation";
-import { Users, DollarSign, ShieldAlert, Activity, Tag, Check, X, Trash2, ArrowLeft, Briefcase, Image as ImageIcon, Upload, BellRing, Send, Store } from "lucide-react";
+import { Users, DollarSign, ShieldAlert, Activity, Tag, Check, X, Trash2, ArrowLeft, Briefcase, Image as ImageIcon, Upload, BellRing, Send, Store, HeartPulse, ScrollText, KeyRound } from "lucide-react";
 import { XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
 import { adminApi } from "@/lib/api";
 
@@ -256,7 +256,11 @@ export default function SuperAdminDashboard() {
         <nav className="p-6 flex flex-row md:flex-col gap-3 overflow-x-auto md:overflow-visible">
           {[
             { id: "overview", label: "Visão Geral", icon: Activity },
-            { id: "sellers", label: "Gestão de Lojistas", icon: Users },
+            { id: "stores", label: "Lojas e domínios", icon: Store, action: () => router.push("/admin/stores") },
+            { id: "health", label: "Saúde do sistema", icon: HeartPulse, action: () => router.push("/admin/health") },
+            { id: "audit", label: "Auditoria", icon: ScrollText, action: () => router.push("/admin/audit") },
+            { id: "logins", label: "Acessos", icon: KeyRound, action: () => router.push("/admin/logins") },
+            { id: "sellers", label: "Aprovar lojistas", icon: Users },
             { id: "coupons", label: "Central de Cupons", icon: Tag },
             { id: "banners", label: "Banners da Home", icon: ImageIcon },
             { id: "broadcast", label: "Disparar Push", icon: BellRing },

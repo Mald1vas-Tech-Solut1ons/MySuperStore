@@ -1,186 +1,94 @@
-"use client";
+import { Suspense } from "react";
+import type { Metadata } from "next";
+import { Storefront, type StorefrontData } from "@/components/storefront/Storefront";
+import { jsonLd } from "@/lib/seo";
+import { getBaseUrl, getStore, storeFetch } from "@/lib/storeServer";
+import type { HomeBanner, PublicStore, StoreCategory, StoreProduct } from "@/lib/storefront";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ProductModal } from "@/components/ui/ProductModal";
-import { SiteHeader } from "@/components/storefront/SiteHeader";
-import { SiteFooter } from "@/components/storefront/SiteFooter";
-import { WallBackdrop } from "@/components/storefront/WallBackdrop";
-import { HomeHero } from "@/components/storefront/HomeHero";
-import { Marquee, TrustBar } from "@/components/storefront/HomeBits";
-import { CategoryRail } from "@/components/storefront/CategoryRail";
-import { ProductGrid } from "@/components/storefront/ProductGrid";
-import { AtelierVideo } from "@/components/storefront/AtelierVideo";
-import { CustomOrder } from "@/components/storefront/CustomOrder";
-import { StoresStrip } from "@/components/storefront/StoresStrip";
-import { ChatWidget } from "@/components/storefront/ChatWidget";
-import { brand } from "@/config/brand";
-import { isSingleStore } from "@/config/storeMode";
-import {
-  type HomeBanner,
-  type PublicStore,
-  type StoreCategory,
-  type StoreProduct,
-  fetchCategories,
-  fetchFeaturedStores,
-  fetchHomeBanners,
-  fetchProducts,
-} from "@/lib/storefront";
+type Params = Record<string, string | string[] | undefined>;
+type Props = { searchParams: Promise<Params> };
 
-export default function HomePage() {
-  return (
-    <Suspense fallback={<div className="min-h-screen bg-atelie-wall" />}>
-      <Storefront />
-    </Suspense>
-  );
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || null;
+
+async function rows<T>(path: string): Promise<T[]> {
+  const data = await storeFetch<T[] | { results?: T[] }>(path);
+  return Array.isArray(data) ? data : data?.results ?? [];
 }
 
-function Storefront() {
-  const router = useRouter();
-  const pathname = usePathname();
-  const params = useSearchParams();
-  const category = params.get("category");
-  const search = params.get("search");
-  const loja = params.get("loja");
-  const productSlug = params.get("product");
-  const browsing = Boolean(category || search || loja);
+// API fora do ar: a página abre mesmo assim e o navegador tenta de novo sozinho.
+async function load(category: string | null, search: string | null, loja: string | null): Promise<StorefrontData | null> {
+  const filter = new URLSearchParams({ page_size: "24" });
+  if (category) filter.set("category", category);
+  if (search) filter.set("search", search);
+  if (loja) filter.set("seller", loja);
+  try {
+    const [stores, banners, categories, products, allProducts] = await Promise.all([
+      rows<PublicStore>("/sellers/?featured=1"),
+      rows<HomeBanner>("/catalog/banners/"),
+      rows<StoreCategory>("/catalog/categories/"),
+      rows<StoreProduct>(`/catalog/products/?${filter}`),
+      rows<StoreProduct>("/catalog/products/?page_size=100"),
+    ]);
+    return { stores, banners: banners.filter((b) => b.image), categories, products, allProducts };
+  } catch (error) {
+    console.error("Vitrine sem dados no servidor", error);
+    return null;
+  }
+}
 
-  const [stores, setStores] = useState<PublicStore[]>([]);
-  const [banners, setBanners] = useState<HomeBanner[]>([]);
-  const [categories, setCategories] = useState<StoreCategory[]>([]);
-  const [products, setProducts] = useState<StoreProduct[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [retry, setRetry] = useState(0);
-  const [allProducts, setAllProducts] = useState<StoreProduct[]>([]);
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const params = await searchParams;
+  const product = one(params.product);
+  const category = one(params.category);
+  // O mesmo produto abre por cima da vitrine e na página própria: para o Google vale a página.
+  if (product) return { alternates: { canonical: `/produto/${encodeURIComponent(product)}` } };
+  if (one(params.search) || one(params.loja)) return { robots: { index: false, follow: true }, alternates: { canonical: "/" } };
+  if (!category) return { alternates: { canonical: "/" } };
+  const { brand } = await getStore();
+  const name = await rows<StoreCategory>("/catalog/categories/")
+    .then((list) => list.find((c) => c.slug === category)?.name)
+    .catch(() => undefined);
+  // Categoria inventada na URL não vira página no Google.
+  if (!name) return { robots: { index: false, follow: true } };
+  return {
+    title: name,
+    description: `${name} na ${brand.fullName}. ${brand.meta.shortDescription}`.slice(0, 160),
+    alternates: { canonical: `/?category=${encodeURIComponent(category)}` },
+  };
+}
 
-  // Lojas em destaque e categorias: uma vez por visita.
-  useEffect(() => {
-    fetchFeaturedStores().then(setStores).catch(() => setStores([]));
-    fetchHomeBanners().then(setBanners).catch(() => setBanners([]));
-    fetchCategories().then(setCategories).catch(() => setCategories([]));
-    fetchProducts({ page_size: 100 }).then(setAllProducts).catch(() => setAllProducts([]));
-  }, [retry]);
-
-  // Produtos: refaz a busca quando filtro/busca mudam.
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    setFailed(false);
-    fetchProducts({ ...(category ? { category } : {}), ...(search ? { search } : {}), ...(loja ? { seller: loja } : {}) })
-      .then((rows) => alive && setProducts(rows))
-      .catch(() => {
-        if (!alive) return;
-        setFailed(true);
-        // Instabilidade passageira (ex.: deploy): tenta de novo sozinho.
-        setTimeout(() => alive && setRetry((n) => n + 1), 4000);
-      })
-      .finally(() => alive && setLoading(false));
-    return () => {
-      alive = false;
-    };
-  }, [category, search, loja, retry]);
-
-  const featured = stores[0] ?? null;
-
-  // Só mostra categorias que têm peças — com uma loja artesanal, menos é mais.
-  const usedCategories = useMemo(() => {
-    const used = new Set(allProducts.map((p) => p.category_slug).filter(Boolean));
-    const list = categories.filter((c) => used.has(c.slug));
-    return browsing && category && !list.some((c) => c.slug === category)
-      ? [...list, categories.find((c) => c.slug === category) ?? { id: category, slug: category, name: category, image: null }]
-      : list;
-  }, [categories, allProducts, browsing, category]);
-
-  const setParam = useCallback(
-    (key: string, value: string | null) => {
-      const next = new URLSearchParams(params.toString());
-      if (value) next.set(key, value);
-      else next.delete(key);
-      const qs = next.toString();
-      router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-    },
-    [params, pathname, router],
-  );
-
-  // Fecha o modal e limpa o ?video=1 junto, para a próxima peça não abrir no vídeo.
-  const closeProduct = useCallback(() => {
-    const next = new URLSearchParams(params.toString());
-    next.delete("product");
-    next.delete("video");
-    const qs = next.toString();
-    router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [params, pathname, router]);
-
-  const lojaName = loja ? stores.find((s) => s.slug === loja)?.store_name ?? allProducts.find((p) => p.seller_slug === loja)?.seller_name : null;
-  const gridTitle = lojaName ? `Peças de ${lojaName}` : search ? `Resultados para “${search}”` : category ? usedCategories.find((c) => c.slug === category)?.name ?? "A coleção" : "A coleção";
+export default async function HomePage({ searchParams }: Props) {
+  const params = await searchParams;
+  const category = one(params.category);
+  const search = one(params.search);
+  const loja = one(params.loja);
+  const [initial, { brand }, base] = await Promise.all([load(category, search, loja), getStore(), getBaseUrl()]);
+  const logo = brand.images.logo || (brand.handmade ? `${base}/icon-512x512.png` : "");
 
   return (
-    <WallBackdrop className="min-h-screen font-atelie text-atelie-ink">
-      <SiteHeader transparentOnTop={!browsing} />
-
-      <main>
-        {!browsing && <HomeHero products={products} banners={banners} onOpen={(slug) => setParam("product", slug)} />}
-        {!browsing && (
-          <Marquee items={brand.marquee} />
-        )}
-
-        <div className={browsing ? "pt-6" : ""}>
-          <CategoryRail
-            categories={usedCategories}
-            active={category}
-            onSelect={(slug) => {
-              setParam("category", slug);
-              document.getElementById("colecao")?.scrollIntoView({ behavior: "smooth" });
-            }}
-          />
-          <ProductGrid
-            products={products}
-            loading={loading}
-            onOpen={(slug) => setParam("product", slug)}
-            title={gridTitle}
-            empty={
-              failed ? (
-                <div className="rounded-3xl bg-white/50 p-10 text-center ring-1 ring-black/5">
-                  <h3 className="font-serif text-3xl text-atelie-ink">Estamos recarregando a coleção</h3>
-                  <p className="mx-auto mt-3 max-w-md text-[15px] text-atelie-ink/60">Houve uma instabilidade rápida. Tentando de novo…</p>
-                  <button type="button" onClick={() => setRetry((n) => n + 1)} className="mt-6 h-11 rounded-full bg-atelie-ink px-6 text-sm text-atelie-cream">Tentar agora</button>
-                </div>
-              ) : category && !search && !loja ? (
-                // Categoria sem peças (ainda): em vez de um beco sem saída, leva à coleção inteira.
-                <div className="rounded-3xl bg-white/50 p-10 text-center ring-1 ring-black/5">
-                  <h3 className="font-serif text-3xl text-atelie-ink">Novas peças chegando</h3>
-                  <p className="mx-auto mt-3 max-w-md text-[15px] leading-relaxed text-atelie-ink/60">
-                    Ainda não temos peças em {gridTitle}. Estamos preparando as próximas criações.
-                  </p>
-                  <button type="button" onClick={() => setParam("category", null)} className="mt-6 h-11 rounded-full bg-atelie-ink px-6 text-sm text-atelie-cream transition-colors hover:bg-atelie-clay">
-                    Ver toda a coleção
-                  </button>
-                </div>
-              ) : undefined
-            }
-            subtitle={browsing ? undefined : brand.collectionSubtitle}
-          />
-        </div>
-
-        {!browsing && (
-          <>
-            <AtelierVideo videoUrl={featured?.video_url} fileUrl={featured?.presentation_video_url} />
-            {brand.customOrder.enabled && <CustomOrder />}
-            <TrustBar />
-            {/* Loja própria: sem vitrine de outros ateliês. */}
-            {!isSingleStore && <StoresStrip stores={stores} />}
-          </>
-        )}
-      </main>
-
-      <SiteFooter />
-
-      <ChatWidget />
-
-      {productSlug && (
-        <ProductModal slug={productSlug} isOpen initialVideo={params.get("video") === "1"} onClose={closeProduct} />
-      )}
-    </WallBackdrop>
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={jsonLd({
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "OnlineStore",
+              "@id": `${base}/#loja`,
+              name: brand.fullName,
+              url: base,
+              description: brand.meta.description,
+              ...(logo ? { logo } : {}),
+              ...(brand.instagram ? { sameAs: [`https://www.instagram.com/${brand.instagram}`] } : {}),
+              ...(brand.whatsapp ? { contactPoint: { "@type": "ContactPoint", telephone: `+${brand.whatsapp}`, contactType: "customer service", availableLanguage: "pt-BR" } } : {}),
+            },
+            { "@type": "WebSite", name: brand.fullName, url: base, inLanguage: "pt-BR", publisher: { "@id": `${base}/#loja` } },
+          ],
+        })}
+      />
+      <Suspense fallback={<div className="min-h-screen bg-atelie-wall" />}>
+        <Storefront initial={initial} />
+      </Suspense>
+    </>
   );
 }

@@ -69,6 +69,7 @@ export const useAuthStore = create<AuthState>()(
         if (typeof window !== "undefined") {
           localStorage.removeItem("access_token");
           localStorage.removeItem("refresh_token");
+          localStorage.removeItem("panel_store_id");
           document.cookie = "mss_auth=; path=/; max-age=0; SameSite=Lax";
         }
         set({
