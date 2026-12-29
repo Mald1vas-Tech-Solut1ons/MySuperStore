@@ -237,7 +237,7 @@ class VariantGridView(APIView):
         return get_object_or_404(Product, pk=product_pk, seller=get_store(request.user))
 
     def _read(self, product):
-        variants = product.variants.filter(is_active=True).prefetch_related("attributes__attribute").order_by("sku")
+        variants = product.variants.filter(is_active=True).prefetch_related("attributes__attribute")
         return [
             {"id": str(v.pk), "attributes": _options(v), "sku": v.sku, "price": v.price, "cost": v.cost, "stock": v.stock}
             for v in variants
@@ -273,11 +273,11 @@ class VariantGridView(APIView):
             existing = list(product.variants.select_for_update().order_by("pk"))
             options = {v.pk: _key(_options(v)) for v in existing}
             kept = set()
-            for row, key in zip(rows, keys):
+            for position, (row, key) in enumerate(zip(rows, keys)):
                 variant = next((v for v in existing if v.pk == row.get("id") and v.pk not in kept), None) or next(
                     (v for v in existing if options[v.pk] == key and v.pk not in kept), None
                 ) or ProductVariant(product=product)
-                variant.stock, variant.is_active = row["stock"], True
+                variant.stock, variant.is_active, variant.position = row["stock"], True, position
                 for field in ("price", "cost"):
                     if field in row:
                         setattr(variant, field, row[field])

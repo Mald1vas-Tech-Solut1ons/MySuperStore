@@ -528,7 +528,7 @@ function DashboardContent() {
                 <h2 className="text-3xl font-display font-bold text-foreground">
                   R$ {Number(store.pending_payout).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
                 </h2>
-                <p className="text-xs text-muted-foreground">Comissão da plataforma: {store.commission_rate}%</p>
+                <p className="text-xs text-muted-foreground">Comissão da plataforma: {(Number(store.commission_rate) * 100).toLocaleString("pt-BR")}%</p>
               </div>
             </div>}
           </div>

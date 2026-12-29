@@ -203,6 +203,8 @@ class PanelTest(TwoStores):
         self.assertEqual((r.status_code, len(r.data)), (200, 4), r.data)
         public = self.on(SURF).get("/api/v1/catalog/products/prancha/").data
         self.assertEqual(len(public["variants"]), 4)
+        self.assertEqual([[a["value"] for a in v["attributes"]] for v in public["variants"]],
+                         [["P", "Azul"], ["P", "Preto"], ["M", "Azul"], ["M", "Preto"]])  # na ordem da grade
         self.assertNotIn("cost", str(public))  # custo é segredo da loja
 
         # Vende uma, tira a grade inteira menos P/Azul: a vendida só é desligada.

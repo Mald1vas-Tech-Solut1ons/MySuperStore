@@ -536,7 +536,7 @@ export function ProductModal({ slug, isOpen, onClose, initialVideo = false, page
                     const rows: { name: string; value: string }[] =
                       product.specifications && product.specifications.length > 0
                         ? product.specifications.map((s: any) => ({ name: s.attribute_name, value: s.attribute_value }))
-                        : (product.variants?.[0]?.attributes ?? []).map((a: any) => ({ name: a.attribute_name, value: a.value }));
+                        : (product.variants?.length === 1 ? product.variants[0].attributes ?? [] : []).map((a: any) => ({ name: a.attribute_name, value: a.value }));
                     if (rows.length === 0) return null;
                     return (
                       <div className="bg-white/55 rounded-2xl p-4 ring-1 ring-black/5">

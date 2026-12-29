@@ -44,7 +44,7 @@ export function SiteFooter() {
             <p className="mt-1 text-sm text-atelie-cream/60">{brand.shipping}</p>
           </div>
 
-          <nav aria-label="Comprar" className="font-atelie">
+          {brand.nav.length > 0 && <nav aria-label="Comprar" className="font-atelie">
             <p className={headingClass}>Comprar</p>
             <ul className="mt-4 space-y-2.5 text-sm">
               {brand.nav.map((item) => (
@@ -53,7 +53,7 @@ export function SiteFooter() {
                 </li>
               ))}
             </ul>
-          </nav>
+          </nav>}
 
           <nav aria-label="Ajuda" className="font-atelie">
             <p className={headingClass}>Ajuda</p>

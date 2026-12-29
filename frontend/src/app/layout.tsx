@@ -95,7 +95,7 @@ export default async function RootLayout({
           <style id="brand-palette" dangerouslySetInnerHTML={{ __html: store.css }} />
         </head>
       ) : null}
-      <body className={`${inter.variable} ${sora.variable} ${spaceMono.variable} ${fraunces.variable} ${dmSans.variable} antialiased`}>
+      <body className={`${inter.variable} ${sora.variable} ${spaceMono.variable} ${fraunces.variable} ${dmSans.variable} font-sans antialiased`}>
         <ThemeProvider
           attribute="class"
           defaultTheme="light"
