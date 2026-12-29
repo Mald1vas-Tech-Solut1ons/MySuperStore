@@ -198,11 +198,16 @@ Seeds (`seed_data`, `seed_demo`) **recusam rodar fora de `DEBUG`** e não têm s
 ## 5. Backup e restauração
 
 - `backup-db.sh` (timer diário 03:00 São Paulo): `pg_dump -Fc` validado com `pg_restore --list`, retenção de 7 dias em `shared/backups`.
+- **Cópia fora do servidor (opcional):** criar um bucket privado no OCI Object Storage, gerar um *pre-authenticated request* de escrita para o bucket
+  e gravar `BACKUP_UPLOAD_URL=<endereço terminado em /o/>` em `~/mysuperstore/shared/backup.env` (`chmod 600`). O endereço é um segredo e tem validade: anote a data.
+  Para apagar cópias antigas, use uma *lifecycle rule* no bucket. O resultado aparece em Super admin → Saúde do sistema.
+- `FIELD_ENCRYPTION_KEY` (opcional, no `.env.prod`): chave própria para os segredos guardados no banco (token de frete, duas etapas). Defina **antes** de cadastrar o primeiro;
+  trocar depois exige cadastrar tudo de novo.
 - Restaurar: `sudo docker exec -i <container-postgres> sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' < shared/backups/<arquivo>.dump`
 
 ## 6. Pendências
 
 - Registrar o webhook Efí em `https://<API_DOMAIN>/api/v1/payments/efi-webhook/`.
-- Cópia externa dos backups (ex.: OCI Object Storage, 20 GB grátis).
+- Ligar a cópia externa dos backups (seção 5).
 - Domínio próprio no lugar do `sslip.io` (ajustar `deploy.env`, `DJANGO_ALLOWED_HOSTS` e Vercel).
 - Vercel Hobby não permite uso comercial — avaliar plano Pro ou servir o Next.js na própria VM.

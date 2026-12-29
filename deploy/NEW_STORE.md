@@ -1,6 +1,34 @@
-# Subir uma loja nova do zero
+# Subir uma loja nova
 
-Cada cliente recebe **uma instalação própria** do MySuperStore (domínio, banco, conta Efí e marca dele), saindo
+## Caminho padrão: loja dentro da plataforma
+
+Todas as lojas usam a mesma instalação e são reconhecidas pelo domínio. Não há código, variável de ambiente
+nem deploy novo por cliente.
+
+1. **Super admin → Lojas → Nova loja**: nome, segmento, pessoa, e-mail, WhatsApp, comissão e, se já existir, o domínio.
+   A pessoa recebe por e-mail o link para criar a senha.
+2. **Domínio** (quando existir):
+   - Vercel → projeto do site → Settings → Domains: adicionar o domínio e o `www`, com um redirecionando para o outro;
+   - no registrador, criar os registros de DNS que a Vercel mostrar;
+   - Super admin → Lojas → Configurar → Domínios: cadastrar sem `www` (o `www` já vale junto);
+   - Google Cloud → Credenciais → ID do cliente OAuth → Origens JavaScript autorizadas: incluir `https://<domínio>`
+     (e `https://www.<domínio>`). Sem isso o botão "Entrar com Google" não funciona nesse endereço.
+3. **Marca, cores, textos, dados da empresa e frete**: em Configurar, ou pela própria loja em Aparência e frete.
+4. **Pela loja**: categorias, produtos, fotos, "Tamanhos, cores e custo", banners e cupons.
+5. **Pagamento**: a loja abre a conta Efí no painel. Sem ela, confira em Lojas quem recebe os pagamentos antes de vender.
+6. **Google**: cadastrar o domínio no Search Console e enviar `https://<domínio>/sitemap.xml`.
+7. Fazer uma compra-teste e conferir pedido, financeiro e acessos no painel da loja.
+
+Loja que já existe na vitrine da plataforma e ganha domínio próprio mantém a marca atual do site. Marque "Loja exclusiva"
+só depois de preencher os textos e imagens dela, porque a partir daí o site usa apenas o que estiver cadastrado.
+
+A configuração leva até um minuto para aparecer no site.
+
+---
+
+# Alternativa: instalação separada
+
+Só quando o cliente exigir servidor e banco próprios. Ele recebe **uma instalação própria** do MySuperStore (domínio, banco, conta Efí e marca dele), saindo
 do mesmo código da `master`. Nada de código é editado: a loja inteira sai de um arquivo YAML.
 Tempo estimado da loja de teste no ar: ~2 h (sem esperar aprovação de Efí/DNS).
 

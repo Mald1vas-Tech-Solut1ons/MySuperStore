@@ -3,6 +3,10 @@
 > Dono do produto (PO): Rafael (Maldivas Tech). CTO/PM: Claude. Executores: agentes Ollama (`ollama-delegate`).
 > Vitrine/case: **Ateliê Eli Trassi Macramê** — https://mysuperstore-lime.vercel.app
 
+> **Atualização (dez/2026):** cada cliente continua com loja exclusiva, domínio e painel próprios, mas todas nascem dentro
+> da mesma instalação, reconhecidas pelo domínio e controladas pelo super admin. Passo a passo em `deploy/NEW_STORE.md`.
+> A instalação separada, descrita abaixo, virou exceção.
+
 ## 1. Decisão estratégica (aprovada pelo PO)
 - **Não** vender como SaaS/marketplace aberto (exige muito investimento em mídia).
 - **Vender como "loja própria pronta"**: cada cliente = **uma instalação própria** (domínio, banco, conta Efí, marca), saindo do **mesmo código**.
