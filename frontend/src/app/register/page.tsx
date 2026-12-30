@@ -9,12 +9,14 @@ import Link from "next/link";
 import { SiteHeader } from "@/components/storefront/SiteHeader";
 import { WallBackdrop } from "@/components/storefront/WallBackdrop";
 import { useAuthStore } from "@/store/authStore";
+import { useStore } from "@/components/StoreProvider";
 import { authApi, crmApi } from "@/lib/api";
 import { motion } from "framer-motion";
 import { UserPlus, Mail, Lock, User, Phone, Loader2, AlertCircle, CreditCard, Store, Eye, EyeOff } from "lucide-react";
 import { GoogleLogin } from "@react-oauth/google";
 
 export default function RegisterPage() {
+  const { brand, single } = useStore();
   const router = useRouter();
   const loginStore = useAuthStore((state) => state.login);
   
@@ -428,16 +430,25 @@ export default function RegisterPage() {
               <h2 className="text-2xl font-black text-foreground">
                 Termos de Uso e Política de Privacidade
               </h2>
-              <p className="text-sm text-muted-foreground mt-1">É obrigatória a leitura e aceite para acessar o ecossistema.</p>
+              <p className="text-sm text-muted-foreground mt-1">Leia e aceite para criar sua conta.</p>
             </div>
             
             <div className="p-6 overflow-y-auto flex-grow text-muted-foreground text-sm space-y-4 prose prose-invert">
+                {single ? (
+                  <>
+                    <p><strong>1. Sua conta</strong><br/>A conta serve para acompanhar pedidos, salvar favoritos e comprar mais rápido na {brand.fullName}. Mantenha seus dados corretos e não compartilhe a senha.</p>
+                    <p><strong>2. Arrependimento e devolução</strong><br/>Você pode desistir da compra em até 7 dias corridos depois de receber o produto, conforme o artigo 49 do Código de Defesa do Consumidor.</p>
+                    <p><strong>3. Seus dados (LGPD)</strong><br/>Usamos seus dados para processar pedidos, proteger sua conta e cumprir a lei. Eles não são vendidos.</p>
+                    <p>Leia os textos completos: <a href="/terms" target="_blank" className="underline">termos</a> e <a href="/privacy" target="_blank" className="underline">privacidade</a>.</p>
+                  </>
+                ) : (
                 <>
                   <p><strong>1. Aceitação dos Termos</strong><br/>Ao criar uma conta, acessar ou utilizar a MySuperStore ("Plataforma"), você ("Usuário" ou "Cliente") concorda expressamente e sem ressalvas com as condições descritas neste documento. Se você não concordar com qualquer um dos termos, você está proibido de usar ou acessar este site.</p>
                   <p><strong>2. Definição do Serviço (Marketplace)</strong><br/>A MySuperStore atua como intermediadora de negócios (Marketplace), provendo tecnologia e ambiente virtual para que Vendedores Independentes ("Lojistas") comercializem seus produtos para Clientes finais.</p>
                   <p><strong>3. Política de Arrependimento e Devolução (CDC)</strong><br/>Em estrita conformidade com o Artigo 49 do Código de Defesa do Consumidor, o Cliente tem o direito de se arrepender da compra no prazo máximo de 7 (sete) dias corridos, contados a partir do recebimento do produto.</p>
                   <p><strong>4. Política de Privacidade (LGPD)</strong><br/>Seus dados são tratados sob os rigorosos padrões da Lei Geral de Proteção de Dados. Coletamos apenas os dados essenciais para o processamento de pagamentos, emissão de notas fiscais e logística.</p>
                 </>
+                )}
             </div>
 
             <div className="p-6 border-t border-border flex gap-4 bg-black/[0.04]">

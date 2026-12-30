@@ -2,6 +2,9 @@ import axios, { type AxiosProgressEvent } from "axios";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
 
+/** Loja escolhida no painel por quem administra mais de uma. */
+export const PANEL_STORE_KEY = "panel_store_id";
+
 export const api = axios.create({
   baseURL: API_URL,
   headers: { "Content-Type": "application/json" },
@@ -14,6 +17,9 @@ api.interceptors.request.use((config) => {
     if (token) {
       config.headers['Authorization'] = `Bearer ${token}`;
     }
+    // Quem cuida de mais de uma loja escolhe qual está no painel. Fora dele nada vai junto.
+    const store = window.location.pathname.startsWith("/seller") ? localStorage.getItem(PANEL_STORE_KEY) : null;
+    if (store) config.headers["X-Store-Id"] = store;
   }
   // Upload de arquivos (avatar): remove o Content-Type JSON para o browser
   // definir multipart/form-data com o boundary correto.
@@ -60,7 +66,7 @@ api.interceptors.response.use(
     const original = err.config;
     // Não tenta refresh para o próprio endpoint de refresh/login (evita loop).
     const url: string = original?.url || "";
-    const isAuthCall = url.includes("/auth/token/refresh") || url.includes("/auth/login");
+    const isAuthCall = url.includes("/auth/token/refresh") || url.includes("/auth/login") || url.includes("/auth/google");
     if (err.response?.status === 401 && !original._retry && !isAuthCall) {
       original._retry = true;
       const newAccess = await performTokenRefresh();
@@ -79,10 +85,17 @@ api.interceptors.response.use(
 // ── Helpers tipados ───────────────────────────────────────────────────────────
 export const authApi = {
   register: (data: RegisterPayload) => api.post("/auth/register/", data),
-  login: (email: string, password: string) =>
-    api.post<TokenPair>("/auth/login/", { email, password }),
-  googleLogin: (token: string, role?: string) =>
-    api.post("/auth/google/", { token, role }),
+  login: (email: string, password: string, otp?: string) =>
+    api.post<TokenPair>("/auth/login/", { email, password, ...(otp ? { otp } : {}) }),
+  googleLogin: (token: string, role?: string, otp?: string) =>
+    api.post("/auth/google/", { token, role, ...(otp ? { otp } : {}) }),
+  /** Verificação em duas etapas da própria conta. */
+  twoFactor: {
+    status: () => api.get<{ enabled: boolean }>("/auth/2fa/"),
+    start: () => api.post<{ secret: string; qr_code: string }>("/auth/2fa/"),
+    confirm: (code: string) => api.put("/auth/2fa/", { code }),
+    disable: (code: string) => api.delete("/auth/2fa/", { data: { code } }),
+  },
   refresh: (refresh: string) => api.post<{ access: string }>("/auth/token/refresh/", { refresh }),
   me: () => api.get("/users/me/"),
   // MeView aceita apenas PATCH (PUT retornava 405). Suporta JSON e multipart (avatar).
@@ -165,7 +178,24 @@ export const sellerApi = {
     update: (id: string, role: "manager" | "editor") => api.patch(`/sellers/me/members/${id}/`, { role }),
     remove: (id: string) => api.delete(`/sellers/me/members/${id}/`),
   },
-
+  stores: () => api.get("/sellers/me/stores/"),
+  storefront: {
+    get: () => api.get("/sellers/me/storefront/"),
+    update: (data: Record<string, unknown>) => api.patch("/sellers/me/storefront/", data),
+    uploadImage: (fd: FormData) => api.post<{ url: string }>("/sellers/me/storefront/image/", fd),
+  },
+  categories: {
+    list: () => api.get("/sellers/me/categories/"),
+    create: (data: Record<string, unknown>) => api.post("/sellers/me/categories/", data),
+    update: (id: string, data: Record<string, unknown>) => api.patch(`/sellers/me/categories/${id}/`, data),
+    remove: (id: string) => api.delete(`/sellers/me/categories/${id}/`),
+  },
+  grid: {
+    get: (productId: string) => api.get(`/sellers/me/products/${productId}/grid/`),
+    save: (productId: string, rows: unknown[]) => api.put(`/sellers/me/products/${productId}/grid/`, rows),
+  },
+  finance: (days: number) => api.get("/sellers/me/finance/", { params: { days } }),
+  traffic: (days: number) => api.get("/sellers/me/traffic/", { params: { days } }),
 };
 
 export const ordersApi = {
@@ -202,17 +232,17 @@ export const returnsApi = {
 };
 
 export const sellerOrdersApi = {
-  getAll: () => api.get("/orders/seller/orders/"),
-  getById: (id: string) => api.get(`/orders/seller/orders/${id}/`),
+  getAll: () => api.get("/orders/seller/"),
+  getById: (id: string) => api.get(`/orders/seller/${id}/`),
   updateStatus: (subOrderId: string, status: string, trackingCode?: string, carrierName?: string, estimatedDeliveryDate?: string) =>
-    api.patch(`/orders/seller/orders/${subOrderId}/update_status/`, { 
+    api.patch(`/orders/seller/${subOrderId}/update_status/`, { 
       status, 
       tracking_code: trackingCode,
       carrier_name: carrierName,
       estimated_delivery_date: estimatedDeliveryDate
     }),
   uploadInvoice: (subOrderId: string, invoice_link: string) =>
-    api.post(`/orders/seller/orders/${subOrderId}/upload_invoice/`, { invoice_link }),
+    api.post(`/orders/seller/${subOrderId}/upload_invoice/`, { invoice_link }),
 };
 
 export const wishlistApi = {
@@ -345,6 +375,23 @@ export const adminApi = {
   },
   broadcast: (data: { title: string; message: string; url?: string }) =>
     api.post("/admin/broadcast/", data),
+  stores: {
+    list: (search?: string) => api.get("/admin/stores/", { params: { search: search || undefined } }),
+    get: (id: string) => api.get(`/admin/stores/${id}/`),
+    create: (data: Record<string, unknown>) => api.post("/admin/stores/", data),
+    update: (id: string, data: Record<string, unknown>) => api.patch(`/admin/stores/${id}/`, data),
+    settings: (id: string) => api.get(`/admin/stores/${id}/settings/`),
+    saveSettings: (id: string, data: Record<string, unknown>) => api.patch(`/admin/stores/${id}/settings/`, data),
+  },
+  domains: {
+    list: (seller: string) => api.get("/admin/domains/", { params: { seller } }),
+    create: (data: { seller: string; host: string; is_primary?: boolean }) => api.post("/admin/domains/", data),
+    update: (id: string, data: Record<string, unknown>) => api.patch(`/admin/domains/${id}/`, data),
+    remove: (id: string) => api.delete(`/admin/domains/${id}/`),
+  },
+  audit: (params: Record<string, unknown>) => api.get("/admin/audit/", { params }),
+  logins: (params: Record<string, unknown>) => api.get("/admin/logins/", { params }),
+  health: () => api.get("/admin/health/"),
 };
 
 // ── CRM API ───────────────────────────────────────────────────────────────────

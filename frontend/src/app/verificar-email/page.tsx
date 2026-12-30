@@ -9,12 +9,13 @@ import { CheckCircle2, XCircle, Loader2, MailCheck, Store } from "lucide-react";
 import { authApi } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import { OfficialLogo } from "@/components/Brand";
-import { isSingleStore } from "@/config/storeMode";
+import { useStore } from "@/components/StoreProvider";
 
 type Status = "loading" | "success" | "error";
 
 function VerifyEmailInner() {
   const params = useSearchParams();
+  const { single: isSingleStore } = useStore();
   const token = params.get("token");
   const { isAuthenticated, updateUser } = useAuthStore();
 

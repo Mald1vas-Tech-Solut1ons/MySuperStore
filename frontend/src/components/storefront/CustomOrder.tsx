@@ -3,15 +3,17 @@
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, MessageCircle } from "lucide-react";
-import { brand, whatsappLink } from "@/config/brand";
+import { useBrand } from "@/components/StoreProvider";
+import { whatsappLink } from "@/config/brand";
 import { WallBackdrop } from "./WallBackdrop";
 
-const steps = ["Conte sua ideia pelo WhatsApp", "Aprovamos cores, medidas e prazo", "Produzimos à mão e enviamos"];
 
 export function CustomOrder() {
+  const brand = useBrand();
   const reduce = useReducedMotion();
-  const whats = whatsappLink("Olá! Quero encomendar uma peça sob medida.");
-  const [, insetImage, mainImage] = brand.images.lookbook;
+  const steps = ["Conte sua ideia pelo WhatsApp", "Aprovamos cores, medidas e prazo", brand.handmade ? "Produzimos à mão e enviamos" : "Produzimos e enviamos"];
+  const whats = whatsappLink(brand, "Olá! Quero encomendar uma peça sob medida.");
+  const [, insetImage, mainImage = brand.images.detail ? { src: brand.images.detail, alt: brand.images.detailAlt } : undefined] = brand.images.lookbook;
   const cta =
     "inline-flex items-center gap-3 h-14 px-6 rounded-full bg-atelie-ink text-atelie-cream font-atelie text-sm transition-colors hover:bg-atelie-clay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atelie-clay focus-visible:ring-offset-2 focus-visible:ring-offset-atelie-sand";
 
@@ -32,7 +34,7 @@ export function CustomOrder() {
               Sob medida
             </motion.p>
             <motion.h2 {...reveal(0.06)} className="font-serif text-4xl sm:text-6xl leading-[1] text-atelie-ink">
-              Do seu jeito, <em className="text-atelie-clay">feita para você</em>.
+              Do seu jeito, <em className="text-atelie-clay">{brand.handmade ? "feita para você" : "feito para você"}</em>.
             </motion.h2>
             <motion.p {...reveal(0.12)} className="font-atelie text-base sm:text-lg leading-relaxed text-atelie-ink/70 max-w-md">
               {brand.customOrder.text}
@@ -53,23 +55,23 @@ export function CustomOrder() {
                 </a>
               ) : (
                 <Link href="#colecao" className={cta}>
-                  Ver peças prontas
+                  {brand.handmade ? "Ver peças prontas" : "Ver produtos"}
                   <ArrowRight aria-hidden="true" className="h-4 w-4" />
                 </Link>
               )}
             </motion.div>
           </div>
 
-          <motion.div {...reveal(0.1)} className="relative mt-2 lg:mt-0">
+          {mainImage && <motion.div {...reveal(0.1)} className="relative mt-2 lg:mt-0">
             <div className="relative aspect-[3/4] overflow-hidden rounded-[28px] bg-atelie-sand shadow-xl">
               <img src={mainImage.src} alt={mainImage.alt} loading="lazy" className="h-full w-full object-cover object-top" />
             </div>
-            <div className="hidden sm:block absolute -bottom-6 -left-6 w-40 sm:w-52 rotate-[-4deg] overflow-hidden rounded-2xl ring-8 ring-atelie-sand shadow-lg">
+            {insetImage && <div className="hidden sm:block absolute -bottom-6 -left-6 w-40 sm:w-52 rotate-[-4deg] overflow-hidden rounded-2xl ring-8 ring-atelie-sand shadow-lg">
               <div className="aspect-[3/4]">
                 <img src={insetImage.src} alt={insetImage.alt} loading="lazy" className="h-full w-full object-cover" />
               </div>
-            </div>
-          </motion.div>
+            </div>}
+          </motion.div>}
         </div>
       </WallBackdrop>
     </section>

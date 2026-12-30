@@ -39,10 +39,8 @@ def expire_pending_pix_orders():
     """
     from django.utils import timezone
     from datetime import timedelta
-    from django.db import transaction
     from apps.orders.models import OrderStatus
     from apps.payments.models import PaymentStatus, Payment
-    from apps.catalog.models import ProductVariant
 
     now = timezone.now()
     ten_mins_ago = now - timedelta(minutes=10)
@@ -67,39 +65,24 @@ def expire_pending_pix_orders():
             except Exception as e:
                 pass
 
-    # 2. Cancelar Pedidos (pendentes > 60 min)
-    orders_to_cancel = Order.objects.filter(
-        status=OrderStatus.PENDING,
-        created_at__lte=sixty_mins_ago
+    # 2. Cancelar pedidos que passaram do prazo sem pagamento. Vale também para quem
+    # abandonou antes de escolher como pagar ou teve o cartão recusado: sem isto o
+    # estoque ficava preso para sempre.
+    from apps.payments.processing import (
+        cancel_unpaid_order, dispatch_post_payment_tasks, process_successful_payment,
     )
-    
-    for order in orders_to_cancel:
+    from apps.payments.services import EfiPixService
+
+    for order in Order.objects.filter(status=OrderStatus.PENDING, created_at__lte=sixty_mins_ago):
         payment = Payment.objects.filter(order=order).first()
-        if payment and payment.method == "pix" and payment.status == PaymentStatus.PENDING:
-            with transaction.atomic():
-                order = Order.objects.select_for_update().get(id=order.id)
-                if order.status != OrderStatus.PENDING:
-                    continue
-                
-                # Cancela Pedido e Sub-pedidos
-                order.status = OrderStatus.CANCELLED
-                order.save(update_fields=["status", "updated_at"])
-                
-                for sub in order.sub_orders.all():
-                    sub.status = OrderStatus.CANCELLED
-                    sub.save(update_fields=["status", "updated_at"])
-                    
-                # Cancela Payment
-                payment.status = PaymentStatus.CANCELLED
-                payment.save(update_fields=["status", "updated_at"])
-                
-                # Devolve Estoque
-                for sub in order.sub_orders.all():
-                    for item in sub.items.all():
-                        if item.variant_id:
-                            variant = ProductVariant.objects.select_for_update().get(id=item.variant_id)
-                            variant.stock += item.quantity
-                            variant.save(update_fields=["stock"])
+        if payment and payment.method != "pix" and payment.status in (PaymentStatus.PENDING, PaymentStatus.IN_PROCESS):
+            continue  # cartão em análise no Efí: ainda pode ser aprovado
+        if payment and payment.efi_txid and EfiPixService.is_configured() and EfiPixService.is_paid(payment.efi_txid):
+            # O aviso do Efí não chegou, mas o cliente pagou: confirma em vez de cancelar.
+            if process_successful_payment(order, raw_response={"provider": "efi", "txid": payment.efi_txid}):
+                dispatch_post_payment_tasks(order)
+            continue
+        cancel_unpaid_order(order)
 
     return f"Checagem concluída. Avisos enviados e expirados."
 

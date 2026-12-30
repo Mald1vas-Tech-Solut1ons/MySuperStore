@@ -28,7 +28,7 @@ export default function SellerCouponsPage() {
   return (
     <SellerPageShell
       title="Cupons de desconto"
-      subtitle="Valem só para as peças da sua loja. O cliente digita o código no carrinho."
+      subtitle="Valem só para os produtos da sua loja. O cliente digita o código no carrinho."
       allow={["owner", "manager"]}
     >
       <CouponsManager />

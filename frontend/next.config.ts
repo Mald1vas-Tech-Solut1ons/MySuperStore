@@ -29,6 +29,8 @@ const nextConfig: NextConfig = {
       // O Ateliê não trabalha com "oferta relâmpago": essas rotas voltam para a vitrine.
       { source: '/super-ofertas', destination: '/', permanent: false },
       { source: '/store/promotions', destination: '/', permanent: false },
+      // Aplicativos já instalados pedem o endereço antigo do manifesto.
+      { source: '/manifest.json', destination: '/manifest.webmanifest', permanent: false },
       // Vitrine única: a página de cada loja é a home filtrada por ela.
       { source: '/s/:slug', destination: '/?loja=:slug', permanent: false },
       // Loja própria (NEXT_PUBLIC_STORE_MODE=single): nenhuma rota de marketplace fica acessível.

@@ -1,13 +1,15 @@
 import logging
 
 from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Avg, Count, F, Prefetch, Q
-from rest_framework import generics, permissions, status, viewsets
+from rest_framework import generics, mixins, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from core.permissions import is_platform_admin, IsApprovedSeller, IsSeller, StoreOwnerForWrites, StoreRole
 from core.store_access import MANAGE_ROLES, get_store
+from apps.stores.tenancy import current_store, visible_stores
 
 from .models import Seller
 from .serializers import (
@@ -29,8 +31,10 @@ class SellerPublicViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         # Lojas em destaque primeiro (ordem do admin); ?featured=1 traz só elas.
-        qs = super().get_queryset().order_by(F("featured_rank").asc(nulls_last=True), "-created_at")
-        if self.request.query_params.get("featured") in ("1", "true"):
+        qs = super().get_queryset().filter(visible_stores()).order_by(
+            F("featured_rank").asc(nulls_last=True), "-created_at"
+        )
+        if self.request.query_params.get("featured") in ("1", "true") and current_store() is None:
             qs = qs.filter(featured_rank__isnull=False)
         return qs
 
@@ -179,7 +183,8 @@ class SellerProductViewSet(viewsets.ModelViewSet):
             stock = max(0, int(self.request.data.get("initial_stock") or 0))
         except (TypeError, ValueError):
             stock = 0
-        variants = list(product.variants.all())
+        # Linha já vendida que saiu da grade fica só desligada e não conta.
+        variants = list(product.variants.filter(is_active=True)) or list(product.variants.all()[:1])
         if len(variants) <= 1:
             variant = variants[0] if variants else None
             if variant:
@@ -381,7 +386,7 @@ class SellerProductViewSet(viewsets.ModelViewSet):
     def create_variant(self, request, product_pk=None):
         from apps.catalog.serializers import ProductVariantWriteSerializer
         product = self._get_product(product_pk)
-        serializer = ProductVariantWriteSerializer(data=request.data)
+        serializer = ProductVariantWriteSerializer(data=request.data, context={"seller": product.seller})
         serializer.is_valid(raise_exception=True)
         variant = serializer.save(product=product)
         # Resposta com leitura completa
@@ -507,6 +512,22 @@ class SellerMentorView(APIView):
         return Response({"detail": "Ação inválida."}, status=400)
 
 
+def mask_email(email):
+    """a***@dominio.com: a loja reconhece o contato sem receber o e-mail de quem não comprou."""
+    name, _, domain = (email or "").partition("@")
+    return f"{name[:1]}***@{domain}" if domain else ""
+
+
+def _customer_reaches_store(customer_id, seller):
+    """A loja só inicia conversa com quem comprou dela, favoritou, pôs na sacola ou já falou com ela."""
+    return (
+        SubOrder.objects.filter(seller=seller, order__user_id=customer_id).exists()
+        or CartItem.objects.filter(cart__user_id=customer_id, variant__product__seller=seller).exists()
+        or Wishlist.objects.filter(user_id=customer_id, products__seller=seller).exists()
+        or ChatRoom.objects.filter(customer_id=customer_id, seller=seller).exists()
+    )
+
+
 class SellerLeadsView(APIView):
     """
     GET /api/v1/sellers/me/leads/ — Listagem de clientes com intenção de compra.
@@ -537,7 +558,7 @@ class SellerLeadsView(APIView):
                 leads.append({
                     "customer_id": str(item.cart.user.id),
                     "customer_name": item.cart.user.first_name or item.cart.user.email.split("@")[0],
-                    "customer_email": item.cart.user.email,
+                    "customer_email": mask_email(item.cart.user.email),
                     "product_id": str(item.variant.product.id),
                     "product_name": item.variant.product.name,
                     "product_slug": item.variant.product.slug,
@@ -552,7 +573,7 @@ class SellerLeadsView(APIView):
                     leads.append({
                         "customer_id": str(wl.user.id),
                         "customer_name": wl.user.first_name or wl.user.email.split("@")[0],
-                        "customer_email": wl.user.email,
+                        "customer_email": mask_email(wl.user.email),
                         "product_id": str(p.id),
                         "product_name": p.name,
                         "product_slug": p.slug,
@@ -562,7 +583,7 @@ class SellerLeadsView(APIView):
         return Response(leads)
 
 
-class ChatRoomViewSet(viewsets.ModelViewSet):
+class ChatRoomViewSet(viewsets.ReadOnlyModelViewSet):
     """
     ViewSet unificado para gerenciar salas e mensagens de chat.
     Suporta listagem de salas para comprador e vendedor, criação e envio de mensagens.
@@ -585,23 +606,39 @@ class ChatRoomViewSet(viewsets.ModelViewSet):
         POST /api/v1/sellers/me/chats/create/
         Cria uma sala se ela não existir.
         """
+        from django.contrib.auth import get_user_model
+        from rest_framework.exceptions import NotFound
+
+        def find(queryset, pk, message):
+            try:
+                obj = queryset.filter(pk=pk).first()
+            except (DjangoValidationError, ValueError):
+                obj = None
+            if obj is None:
+                raise NotFound(message)
+            return obj
+
+        store = get_store(request.user)
         product_id = request.data.get("product_id")
-        product = None
-        if product_id:
-            product = Product.objects.filter(id=product_id).first()
+        product = find(Product.objects.select_related("seller"), product_id, "Produto não encontrado.") if product_id else None
 
         customer_id = request.data.get("customer_id")
-        if customer_id and get_store(request.user) is not None:
-            from django.contrib.auth import get_user_model
-            customer = get_user_model().objects.get(id=customer_id)
-            seller = get_store(request.user)
+        if customer_id and store is not None:
+            seller = store
+            customer = find(get_user_model().objects.all(), customer_id, "Cliente não encontrado.")
+            if not _customer_reaches_store(customer.pk, seller):
+                raise NotFound("Cliente não encontrado.")
         else:
             customer = request.user
             seller_id = request.data.get("seller_id")
-            if not seller_id and product:
+            if seller_id:
+                seller = find(Seller.objects.filter(status="approved"), seller_id, "Loja não encontrada.")
+            elif product:
                 seller = product.seller
             else:
-                seller = Seller.objects.get(id=seller_id)
+                return Response({"detail": "Informe a loja ou o produto."}, status=status.HTTP_400_BAD_REQUEST)
+        if product and product.seller_id != seller.pk:
+            raise NotFound("Produto não encontrado.")
 
         room, created = ChatRoom.objects.get_or_create(
             customer=customer,
@@ -736,9 +773,10 @@ class SellerAnalyticsView(APIView):
 from .serializers import SellerReviewSerializer, BuyerReviewSerializer
 from .models import SellerReview, BuyerReview
 
-class SellerReviewViewSet(viewsets.ModelViewSet):
+class SellerReviewViewSet(mixins.CreateModelMixin, viewsets.ReadOnlyModelViewSet):
     """
     Cliente avaliando Lojista ou Lojista lendo suas avaliações.
+    Avaliação publicada não se edita nem se apaga: senão a loja mudaria a própria nota.
     """
     permission_classes = [permissions.IsAuthenticated]
     serializer_class = SellerReviewSerializer
@@ -754,10 +792,12 @@ class SellerReviewViewSet(viewsets.ModelViewSet):
         sub_order = serializer.validated_data.get("sub_order")
         if sub_order.order.user != self.request.user:
             raise ValidationError("Você só pode avaliar lojistas de seus próprios pedidos.")
+        if sub_order.status not in (OrderStatus.SHIPPED, OrderStatus.DELIVERED):
+            raise ValidationError("Você poderá avaliar a loja quando o pedido for enviado.")
         serializer.save(customer=self.request.user, seller=sub_order.seller)
 
 
-class BuyerReviewViewSet(viewsets.ModelViewSet):
+class BuyerReviewViewSet(mixins.CreateModelMixin, viewsets.ReadOnlyModelViewSet):
     """
     Lojista avaliando Cliente ou Cliente lendo suas avaliações.
     """

@@ -147,10 +147,10 @@ class ProductVariantWriteSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ProductVariant
-        fields = ["sku", "attributes", "price", "stock", "is_active", "weight", "length", "width", "height"]
+        fields = ["sku", "attributes", "price", "cost", "stock", "is_active", "weight", "length", "width", "height"]
 
     def validate_sku(self, value):
-        qs = ProductVariant.objects.filter(sku=value)
+        qs = ProductVariant.objects.filter(sku=value, product__seller=self.context["seller"])
         if self.instance:
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
@@ -161,7 +161,7 @@ class ProductVariantWriteSerializer(serializers.ModelSerializer):
 class ProductVariantUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProductVariant
-        fields = ["price", "stock", "is_active", "weight", "length", "width", "height"]
+        fields = ["price", "cost", "stock", "is_active", "weight", "length", "width", "height"]
 
 
 # -- Categorias ----------------------------------------------------------------
@@ -414,7 +414,18 @@ class ProductSpecificationWriteSerializer(serializers.ModelSerializer):
         model = ProductSpecification
         fields = ["attribute_name", "attribute_value"]
 
-class ProductCreateSerializer(serializers.ModelSerializer):
+class OwnCategoryMixin:
+    def validate_category(self, value):
+        """A loja só usa categoria dela ou da plataforma."""
+        from core.store_access import get_store
+        request = self.context.get("request")
+        store = get_store(request.user) if request else None
+        if value is not None and value.seller_id and (store is None or value.seller_id != store.pk):
+            raise serializers.ValidationError("Categoria não encontrada.")
+        return value
+
+
+class ProductCreateSerializer(OwnCategoryMixin, serializers.ModelSerializer):
     slug = serializers.SlugField(required=False, allow_blank=True)
     specifications = ProductSpecificationWriteSerializer(many=True, required=False)
 
@@ -438,7 +449,7 @@ class ProductCreateSerializer(serializers.ModelSerializer):
         from django.utils.text import slugify
         slug = data.get("slug", "").strip()
         if not slug:
-            base = slugify(data["name"])
+            base = slugify(data["name"])[:240] or "produto"
             slug, n = base, 1
             while Product.objects.filter(slug=slug).exists():
                 slug = f"{base}-{n}"
@@ -456,7 +467,7 @@ class ProductCreateSerializer(serializers.ModelSerializer):
         return product
 
 
-class ProductUpdateSerializer(serializers.ModelSerializer):
+class ProductUpdateSerializer(OwnCategoryMixin, serializers.ModelSerializer):
     specifications = ProductSpecificationWriteSerializer(many=True, required=False)
 
     class Meta:

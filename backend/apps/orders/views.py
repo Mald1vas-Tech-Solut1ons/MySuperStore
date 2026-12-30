@@ -1,4 +1,4 @@
-from rest_framework import permissions, status, viewsets
+from rest_framework import mixins, permissions, status, viewsets
 from core.permissions import IsPlatformAdmin
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -13,8 +13,14 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         # Otimiza o carregamento de sub-pedidos, itens e vendedores em uma consulta reduzida
+        from apps.stores.tenancy import current_store
+        orders = Order.objects.filter(user=self.request.user)
+        store = current_store()
+        if store is not None:
+            # No domínio de uma loja a pessoa vê só o que comprou dela.
+            orders = orders.filter(sub_orders__seller=store).distinct()
         return (
-            Order.objects.filter(user=self.request.user)
+            orders
             .select_related("payment")
             .prefetch_related(
                 "sub_orders__items",
@@ -37,49 +43,68 @@ class OrderViewSet(viewsets.ModelViewSet):
         response_serializer = OrderSerializer(order, context=self.get_serializer_context())
         return Response(response_serializer.data, status=status.HTTP_201_CREATED)
 
-class SellerSubOrderViewSet(viewsets.ModelViewSet):
+# Andamento que a loja pode registrar. Pagamento, cancelamento e estorno têm fluxo próprio
+# (mexem em dinheiro e estoque) e não passam por aqui.
+SELLER_TRANSITIONS = {
+    "confirmed": {"processing", "shipped", "delivered"},
+    "processing": {"processing", "shipped", "delivered"},
+    "shipped": {"shipped", "delivered"},
+    "delivered": {"delivered"},
+}
+
+
+class SellerSubOrderViewSet(viewsets.ReadOnlyModelViewSet):
     """Endpoint exclusivo para lojistas gerenciarem o status dos pedidos (SubOrders)"""
     permission_classes = [permissions.IsAuthenticated]
-    http_method_names = ["get", "patch", "options"]
-    
+    http_method_names = ["get", "patch", "post", "options"]
+
     def get_queryset(self):
         from .models import SubOrder
         from core.store_access import MANAGE_ROLES, get_store_access
         seller, role = get_store_access(self.request.user)
         if seller is None or role not in MANAGE_ROLES:
             return SubOrder.objects.none()
-        return SubOrder.objects.filter(seller=seller).order_by("-created_at")
+        return (
+            SubOrder.objects.filter(seller=seller)
+            .select_related("order", "seller")
+            .prefetch_related("items__return_request")
+            .order_by("-created_at")
+        )
         
     def get_serializer_class(self):
-        from .serializers import SubOrderSerializer
-        return SubOrderSerializer
+        from .serializers import SellerSubOrderSerializer
+        return SellerSubOrderSerializer
 
     @action(detail=True, methods=["patch"])
     def update_status(self, request, pk=None):
         from django.utils import timezone
-        sub_order = self.get_object()
-        new_status = request.data.get("status")
-
-        # Valida se o status está entre as escolhas válidas de pedido
         from .models import OrderStatus
-        valid_statuses = [choice[0] for choice in OrderStatus.choices]
+        from .serializers import DispatchSerializer
 
-        if new_status not in valid_statuses:
-            return Response({"error": "Status inválido."}, status=status.HTTP_400_BAD_REQUEST)
-            
+        sub_order = self.get_object()
+        # Os formulários mandam campo vazio como "": aqui significa "não informado".
+        payload = {k: v for k, v in request.data.items() if not (k == "estimated_delivery_date" and v == "")}
+        ser = DispatchSerializer(data=payload)
+        if not ser.is_valid():
+            first = next(iter(ser.errors.values()))[0]
+            return Response({"error": str(first), "fields": ser.errors}, status=status.HTTP_400_BAD_REQUEST)
+        data = ser.validated_data
+        new_status = data["status"]
+        previous = sub_order.status
+
+        if new_status not in SELLER_TRANSITIONS.get(previous, set()):
+            msg = (
+                "Aguarde a confirmação do pagamento para preparar e enviar este pedido."
+                if previous == OrderStatus.PENDING
+                else f"Não é possível mudar de '{sub_order.get_status_display()}' para "
+                     f"'{OrderStatus(new_status).label}' por aqui."
+            )
+            return Response({"error": msg}, status=status.HTTP_400_BAD_REQUEST)
+
         sub_order.status = new_status
-        
-        tracking_code = request.data.get("tracking_code")
-        if tracking_code is not None:
-            sub_order.tracking_code = tracking_code
-            
-        carrier_name = request.data.get("carrier_name")
-        if carrier_name is not None:
-            sub_order.carrier_name = carrier_name
-            
-        estimated_delivery_date = request.data.get("estimated_delivery_date")
-        if estimated_delivery_date:
-            sub_order.estimated_delivery_date = estimated_delivery_date
+        for field in ("tracking_code", "carrier_name", "estimated_delivery_date"):
+            if data.get(field) is not None:
+                setattr(sub_order, field, data[field])
 
         if new_status == OrderStatus.SHIPPED and not sub_order.dispatched_at:
             sub_order.dispatched_at = timezone.now()
@@ -96,11 +121,11 @@ class SellerSubOrderViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def upload_invoice(self, request, pk=None):
         sub_order = self.get_object()
-        invoice_link = request.data.get("invoice_link")
-        
-        if not invoice_link:
-            return Response({"error": "O campo invoice_link é obrigatório."}, status=status.HTTP_400_BAD_REQUEST)
-            
+        invoice_link = (request.data.get("invoice_link") or "").strip()
+        if not invoice_link.startswith("https://") or len(invoice_link) > 500:
+            return Response({"error": "Informe o link da nota fiscal começando com https://."},
+                            status=status.HTTP_400_BAD_REQUEST)
+
         sub_order.invoice_link = invoice_link
         sub_order.save(update_fields=["invoice_link"])
         
@@ -110,7 +135,7 @@ class SellerSubOrderViewSet(viewsets.ModelViewSet):
         return Response({"detail": "Nota Fiscal anexada com sucesso."})
 
 
-class ReturnRequestViewSet(viewsets.ModelViewSet):
+class ReturnRequestViewSet(mixins.CreateModelMixin, viewsets.ReadOnlyModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
     http_method_names = ["get", "post", "patch", "options"]
     
@@ -132,11 +157,13 @@ class ReturnRequestViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         """Cliente solicita devolução"""
-        from .models import OrderItem, ReturnRequest
+        from .models import OrderItem, ReturnReason, ReturnRequest
         order_item_id = request.data.get("order_item_id")
         reason = request.data.get("reason")
         customer_notes = request.data.get("customer_notes", "")
-        
+        if reason not in ReturnReason.values:
+            return Response({"error": "Escolha o motivo da devolução."}, status=400)
+
         try:
             order_item = OrderItem.objects.get(id=order_item_id, sub_order__order__user=request.user)
         except OrderItem.DoesNotExist:

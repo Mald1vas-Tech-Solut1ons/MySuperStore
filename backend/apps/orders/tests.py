@@ -497,6 +497,8 @@ class CouponUsageTest(TestCase):
         cart, _ = Cart.objects.get_or_create(user=self.buyer)
         cart.items.all().delete()
         CartItem.objects.create(cart=cart, variant=self.variant, quantity=1)
+        cart.selected_shipping = {str(self.variant.product.seller_id): {"price": "0"}}
+        cart.save()
         data = dict(ADDRESS, coupon_code=code)
         request = APIRequestFactory().post("/api/v1/orders/", data)
         request.user = self.buyer
@@ -620,7 +622,7 @@ class Sprint4RobustezTest(TestCase):
 
     def _serializer(self, email):
         buyer = User.objects.create(email=email, first_name="B", last_name="S", is_active=True)
-        cart = Cart.objects.create(user=buyer)
+        cart = Cart.objects.create(user=buyer, selected_shipping={str(self.seller.id): {"price": "0"}})
         CartItem.objects.create(cart=cart, variant=self.variant, quantity=1)
         request = APIRequestFactory().post("/api/v1/orders/", ADDRESS)
         request.user = buyer

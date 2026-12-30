@@ -1,9 +1,21 @@
+import logging
+
 import requests
 from django.conf import settings
 
+logger = logging.getLogger(__name__)
+
+UNAVAILABLE = "Não conseguimos calcular o frete agora. Tente de novo em instantes."
+
+
+class ShippingUnavailable(Exception):
+    """Falha ao cotar, com mensagem segura para mostrar ao cliente."""
+
+
 class MelhorEnvioService:
-    def __init__(self):
-        self.token = settings.MELHOR_ENVIO_TOKEN
+    def __init__(self, token=None):
+        """token: conta da loja no Melhor Envio; sem ele vale a conta da plataforma."""
+        self.token = token or settings.MELHOR_ENVIO_TOKEN
         self.environment = getattr(settings, "MELHOR_ENVIO_ENVIRONMENT", "sandbox")
         
         if self.environment == "sandbox":
@@ -19,8 +31,11 @@ class MelhorEnvioService:
         :param products: list de dicts: [{"id": "x", "weight": 1.0, "width": 10, "height": 10, "length": 10, "quantity": 1, "insurance_value": 100.0}]
         :return: dict com opções de frete ou raise Exception
         """
-        # Se não tem token, retorna mock (útil para dev local antes do cadastro no Melhor Envio)
         if not self.token:
+            if not settings.ALLOW_MOCK_INTEGRATIONS:
+                logger.error("MELHOR_ENVIO_TOKEN ausente: cotação de frete indisponível.")
+                raise ShippingUnavailable(UNAVAILABLE)
+            # Desenvolvimento local, antes do cadastro no Melhor Envio.
             return [
                 {
                     "id": 1,
@@ -52,7 +67,7 @@ class MelhorEnvioService:
             "Accept": "application/json",
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self.token}",
-            "User-Agent": "MySuperStore (rafael@exemplo.com)" # Recomendado pelo ME
+            "User-Agent": f"{settings.STORE_NAME} ({settings.DEFAULT_FROM_EMAIL})"  # exigido pelo Melhor Envio
         }
 
         # Formata produtos para o Melhor Envio
@@ -74,12 +89,18 @@ class MelhorEnvioService:
             "products": me_products
         }
 
-        response = requests.post(f"{self.base_url}/shipment/calculate", json=payload, headers=headers)
-        
-        if response.status_code != 200:
-            raise Exception(f"Erro no Melhor Envio: {response.text}")
-            
-        data = response.json()
+        try:
+            response = requests.post(
+                f"{self.base_url}/shipment/calculate", json=payload, headers=headers, timeout=10
+            )
+            response.raise_for_status()
+            data = response.json()
+        except (requests.RequestException, ValueError) as exc:
+            logger.error("Melhor Envio falhou ao cotar: %s", exc)
+            raise ShippingUnavailable(UNAVAILABLE) from exc
+        if not isinstance(data, list):
+            logger.error("Resposta inesperada do Melhor Envio: %s", str(data)[:300])
+            raise ShippingUnavailable(UNAVAILABLE)
         
         # Filtra apenas opções que não retornaram erro (dimensões fora do limite, etc)
         valid_options = []

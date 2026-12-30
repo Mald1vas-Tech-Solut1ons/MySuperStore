@@ -8,6 +8,8 @@ export type ProductFormValues = {
   categoryId: string;
   basePrice: string;
   stock: string;
+  /** Produto com tamanhos ou cores: o estoque é editado na grade, não aqui. */
+  hasGrid: boolean;
   description: string;
   specs: SpecField[];
   // Embalagem pronta para envio — entra na cotação do Melhor Envio.
@@ -23,6 +25,7 @@ export const emptyProductForm: ProductFormValues = {
   categoryId: "",
   basePrice: "",
   stock: "",
+  hasGrid: false,
   description: "",
   specs: [],
   weightG: "",
@@ -83,7 +86,7 @@ export function toProductPayload(v: ProductFormValues) {
     category: v.categoryId,
     base_price: parseFloat(v.basePrice.replace(",", ".")),
     description: v.description,
-    initial_stock: v.stock ? parseInt(v.stock, 10) : 0,
+    ...(v.hasGrid ? {} : { initial_stock: v.stock ? parseInt(v.stock, 10) : 0 }),
     specifications: v.specs.filter((s) => s.attribute_name.trim() && s.attribute_value.trim()),
     // null limpa o campo na edição; sem valor o frete cai no padrão mínimo do Melhor Envio.
     weight: grams === null ? null : Math.round(grams) / 1000,
@@ -110,6 +113,7 @@ export function productToForm(data: any): ProductFormValues {
     categoryId: data.category ?? "",
     basePrice: data.base_price !== undefined ? String(data.base_price) : "",
     stock: data.initial_stock !== undefined ? String(data.initial_stock) : "",
+    hasGrid: (data.variants?.length ?? 0) > 1,
     description: data.description ?? "",
     specs: (data.specifications ?? []).map((s: SpecField) => ({
       attribute_name: s.attribute_name,

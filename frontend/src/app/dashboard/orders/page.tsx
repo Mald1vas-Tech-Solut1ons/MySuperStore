@@ -5,12 +5,14 @@ export const dynamic = "force-dynamic";
 
 import { useEffect, useState } from "react";
 import { whatsappLink } from "@/config/brand";
+import { useBrand } from "@/components/StoreProvider";
 import { ordersApi, reviewApi, returnsApi, paymentsApi } from "@/lib/api";
 import { Loader2, Package, CheckCircle2, Truck, Clock, Star, Send, MessageCircle, X, RefreshCcw, Store, Ban, Undo2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import Image from "next/image";
 
 export default function OrdersPage() {
+  const brand = useBrand();
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   
@@ -115,11 +117,11 @@ export default function OrdersPage() {
   };
 
   // Devolução passa pela loja (CDC: 7 dias): ela confere a peça e faz o estorno.
-  // O cliente não estorna sozinho — o botão abre a conversa com o ateliê já com o pedido.
+  // O cliente não estorna sozinho — o botão abre a conversa com a loja já com o pedido.
   const handleReturnRequest = (order: any) => {
-    const link = whatsappLink(`Olá! Quero pedir a devolução do pedido ${order.order_number}.`);
+    const link = whatsappLink(brand, `Olá! Quero pedir a devolução do pedido ${order.order_number}.`);
     if (link) window.open(link, "_blank", "noopener,noreferrer");
-    else alert("Fale com o ateliê para pedir a devolução deste pedido.");
+    else alert("Fale com a loja para pedir a devolução deste pedido.");
   };
 
   const getStatusIcon = (status: string) => {

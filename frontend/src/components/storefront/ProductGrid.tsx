@@ -3,6 +3,7 @@
 import { motion, useReducedMotion } from "framer-motion";
 import type { ReactNode } from "react";
 import { type StoreProduct } from "@/lib/storefront";
+import { useBrand } from "@/components/StoreProvider";
 import { ProductCard } from "./ProductCard";
 
 type ProductGridProps = {
@@ -15,6 +16,7 @@ type ProductGridProps = {
 };
 
 export function ProductGrid({ products, loading, onOpen, title = "A coleção", subtitle, empty }: ProductGridProps) {
+  const { handmade } = useBrand();
   const reduce = useReducedMotion();
   const count = products.length;
 
@@ -34,7 +36,7 @@ export function ProductGrid({ products, loading, onOpen, title = "A coleção", 
           </div>
           {!loading && count > 0 ? (
             <p className="font-atelie text-[12px] uppercase tracking-[0.18em] whitespace-nowrap text-atelie-ink/45 sm:pb-2">
-              {count} {count === 1 ? "peça" : "peças"}
+              {count} {handmade ? (count === 1 ? "peça" : "peças") : count === 1 ? "produto" : "produtos"}
             </p>
           ) : null}
         </motion.header>
@@ -53,9 +55,9 @@ export function ProductGrid({ products, loading, onOpen, title = "A coleção", 
         ) : count === 0 ? (
           empty ?? (
             <div className="rounded-3xl bg-white/50 p-10 text-center ring-1 ring-black/5">
-              <h3 className="font-serif text-3xl text-atelie-ink">Novas peças chegando</h3>
+              <h3 className="font-serif text-3xl text-atelie-ink">{handmade ? "Novas peças chegando" : "Novos produtos chegando"}</h3>
               <p className="mx-auto mt-3 max-w-md font-atelie text-[15px] leading-relaxed text-atelie-ink/60">
-                Estamos fotografando as próximas criações. Volte em breve.
+                {handmade ? "Estamos fotografando as próximas criações. Volte em breve." : "Ainda não há produtos por aqui. Volte em breve."}
               </p>
             </div>
           )

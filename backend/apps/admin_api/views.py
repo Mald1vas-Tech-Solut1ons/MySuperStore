@@ -2,19 +2,16 @@ from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from django.db.models import Sum, Count, Q
+from django.db.models import Count, F, Sum
+from django.db.models.functions import TruncMonth
 from django.utils import timezone
 from datetime import timedelta
 from django.core.mail import send_mail
 from django.conf import settings
-from rest_framework.decorators import action
-from rest_framework.response import Response
-from django.db.models import Sum, Count, Q
-from django.utils import timezone
-from datetime import timedelta
 
 from core.permissions import IsPlatformAdmin
-from apps.orders.models import Order, Coupon
+from apps.orders.models import Coupon, OrderStatus
+from apps.payments.models import Payment, PaymentStatus
 from apps.sellers.models import Seller
 from apps.users.models import User
 from apps.catalog.models import Banner
@@ -29,44 +26,55 @@ class AdminDashboardView(viewsets.ViewSet):
         thirty_days_ago = now - timedelta(days=30)
         sixty_days_ago = now - timedelta(days=60)
 
-        # Revenue
-        current_revenue = Order.objects.filter(status="paid", created_at__gte=thirty_days_ago).aggregate(Sum("total"))["total__sum"] or 0
-        past_revenue = Order.objects.filter(status="paid", created_at__gte=sixty_days_ago, created_at__lt=thirty_days_ago).aggregate(Sum("total"))["total__sum"] or 0
-        revenue_change = ((current_revenue - past_revenue) / past_revenue * 100) if past_revenue > 0 else 0
+        # Venda confirmada = pagamento aprovado e pedido não estornado, líquida de estorno parcial.
+        paid = Payment.objects.filter(status=PaymentStatus.APPROVED, paid_at__isnull=False).exclude(
+            order__status__in=[OrderStatus.CANCELLED, OrderStatus.REFUNDED]
+        )
 
-        # Active Sellers
-        active_sellers = Seller.objects.filter(status="approved").count()
+        def net(qs):
+            total = qs.aggregate(v=Sum(F("amount") - F("refunded_amount")))["v"]
+            return total or 0
 
-        # Pending Approvals
+        current = net(paid.filter(paid_at__gte=thirty_days_ago))
+        past = net(paid.filter(paid_at__gte=sixty_days_ago, paid_at__lt=thirty_days_ago))
+        change = float((current - past) / past * 100) if past else None
+
+        customers = User.objects.filter(role="customer")
+        new_customers = customers.filter(date_joined__gte=thirty_days_ago).count()
         pending_approvals = Seller.objects.filter(status="pending").count()
-
-        # Users & Churn (simplified metric for last 30 days)
-        total_users = User.objects.filter(role="customer").count()
-        new_users = User.objects.filter(role="customer", date_joined__gte=thirty_days_ago).count()
-        churn_rate = 2.4 # Placeholder algorithm for churn
 
         return Response({
             "revenue": {
-                "value": float(current_revenue),
-                "change": f"{revenue_change:+.1f}%",
-                "is_positive": revenue_change >= 0
+                "value": float(current),
+                "change": f"{change:+.1f}%" if change is not None else None,
+                "is_positive": change is None or change >= 0,
             },
-            "active_sellers": {
-                "value": active_sellers,
-                "change": "+5.2%", # Mock historical comparison
-                "is_positive": True
-            },
-            "pending_approvals": {
-                "value": pending_approvals,
-                "change": "N/A",
-                "is_positive": pending_approvals == 0
-            },
-            "churn": {
-                "value": f"{churn_rate}%",
-                "change": "-1.1%",
-                "is_positive": True
-            }
+            "active_sellers": {"value": Seller.objects.filter(status="approved").count()},
+            "pending_approvals": {"value": pending_approvals, "is_positive": pending_approvals == 0},
+            "customers": {"value": customers.count(), "new_30d": new_customers},
+            "monthly": self._monthly(paid, customers, now),
         })
+
+    @staticmethod
+    def _monthly(paid, customers, now):
+        """Últimos 6 meses com o que aconteceu de verdade (mês sem venda aparece como zero)."""
+        first = timezone.localtime(now).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        months = []
+        for back in range(5, -1, -1):
+            year, month = divmod(first.year * 12 + first.month - 1 - back, 12)
+            months.append((year, month + 1))
+        start = first.replace(year=months[0][0], month=months[0][1])
+
+        def by_month(qs, field, value):
+            rows = qs.filter(**{f"{field}__gte": start}).annotate(m=TruncMonth(field)).values("m").annotate(v=value)
+            return {(r["m"].year, r["m"].month): r["v"] or 0 for r in rows.order_by()}
+
+        revenue = by_month(paid, "paid_at", Sum(F("amount") - F("refunded_amount")))
+        signups = by_month(customers, "date_joined", Count("id"))
+        return [
+            {"month": f"{y}-{m:02d}", "revenue": float(revenue.get((y, m), 0)), "new_customers": signups.get((y, m), 0)}
+            for y, m in months
+        ]
 
 class AdminSellerViewSet(viewsets.ModelViewSet):
     permission_classes = [IsPlatformAdmin]

@@ -15,3 +15,4 @@ INTERNAL_IPS = ["127.0.0.1"]
 EMAIL_BACKEND = env("EMAIL_BACKEND", default="django.core.mail.backends.console.EmailBackend")  # noqa: F405
 
 CORS_ALLOW_ALL_ORIGINS = True
+ALLOW_MOCK_INTEGRATIONS = True

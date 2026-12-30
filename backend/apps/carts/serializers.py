@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from apps.catalog.models import ProductVariant
 from apps.catalog.serializers import ProductVariantSerializer
+from apps.stores.tenancy import current_store, store_settings
 from .models import Cart, CartItem
 
 
@@ -47,9 +48,15 @@ class AddToCartSerializer(serializers.Serializer):
 
     def validate_variant_id(self, value):
         try:
-            variant = ProductVariant.objects.get(id=value, is_active=True)
+            variant = ProductVariant.objects.select_related("product__seller").get(id=value, is_active=True)
         except ProductVariant.DoesNotExist:
             raise serializers.ValidationError("Variante do produto não encontrada ou inativa.")
+        store = current_store()
+        if not variant.is_purchasable or (store is not None and variant.product.seller_id != store.pk):
+            raise serializers.ValidationError("Este produto não está mais à venda.")
+        conf = store_settings(variant.product.seller)
+        if conf and conf.catalog_only:
+            raise serializers.ValidationError("Esta loja vende só pelo atendimento. Fale com a loja para comprar.")
         return value
 
     def validate(self, data):
@@ -68,9 +75,8 @@ class ShippingSelectSerializer(serializers.Serializer):
     # Formato esperado: {"seller_id": {"id": 1, "company": "Correios", "name": "PAC", "price": "18.50", "delivery_time": 5}}
     selected_shipping = serializers.JSONField()
 
-def _free_shipping_min(_obj):
-    from django.conf import settings
-    return str(settings.FREE_SHIPPING_MIN)
+def _free_shipping_min(obj):
+    return str(obj.free_shipping_min)
 
 
 CartSerializer.get_free_shipping_min = staticmethod(_free_shipping_min)

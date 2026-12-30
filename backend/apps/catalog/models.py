@@ -17,6 +17,10 @@ class Category(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=100)
     slug = models.SlugField(max_length=110, unique=True)
+    # Vazio = categoria da plataforma, disponível para todas as lojas.
+    seller = models.ForeignKey(
+        "sellers.Seller", on_delete=models.CASCADE, null=True, blank=True, related_name="categories"
+    )
     description = models.TextField(blank=True)
     image = models.ImageField(upload_to="categories/", blank=True, null=True)
     external_url = models.URLField(max_length=500, blank=True, null=True, help_text="URL externa para imagens (usado caso S3 não esteja ativo)")
@@ -161,6 +165,7 @@ class AttributeValue(models.Model):
 
     class Meta:
         unique_together = [("attribute", "value")]
+        ordering = ["attribute_id", "id"]
 
     def __str__(self):
         return f"{self.attribute.name}: {self.value}"
@@ -169,13 +174,18 @@ class AttributeValue(models.Model):
 class ProductVariant(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="variants")
-    sku = models.CharField(max_length=100, unique=True)
+    # Único dentro da loja (validado no serializer): lojas diferentes podem repetir o código.
+    sku = models.CharField(max_length=100, db_index=True)
     attributes = models.ManyToManyField(AttributeValue, blank=True)
     # Se None, herda base_price do Product
     price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    # Quanto a peça custa para a loja. Só o painel vê; serve para calcular o lucro.
+    cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     stock = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)
-    
+    # Ordem em que a loja montou a grade: P, M, G e não G, M, P.
+    position = models.PositiveSmallIntegerField(default=0)
+
     # Medidas Físicas da Variante (se nulo, herda do Product pai)
     weight = models.DecimalField(max_digits=6, decimal_places=3, null=True, blank=True, help_text="Peso em KG. Ex: 1.500 = 1.5kg")
     length = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True, help_text="Comprimento em CM")
@@ -185,10 +195,16 @@ class ProductVariant(models.Model):
     class Meta:
         verbose_name = "variante"
         verbose_name_plural = "variantes"
+        ordering = ["position", "sku"]
 
     def __str__(self):
         attrs = ", ".join(str(a) for a in self.attributes.all())
         return f"{self.product.name} ({attrs})" if attrs else self.product.name
+
+    @property
+    def is_purchasable(self):
+        """Mesma regra da vitrine: variante ativa, produto publicado e loja aprovada."""
+        return self.is_active and self.product.is_available and self.product.seller.status == "approved"
 
     @property
     def effective_price(self):

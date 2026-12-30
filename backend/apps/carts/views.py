@@ -2,14 +2,14 @@ from rest_framework import generics, permissions, status
 from core.permissions import IsPlatformAdmin
 from rest_framework.response import Response
 from apps.catalog.models import ProductVariant
+from apps.stores.tenancy import current_store
 from .models import Cart, CartItem
 from .serializers import AddToCartSerializer, CartSerializer
 
 
 class BaseCartView:
     def get_cart(self, request):
-        cart, _ = Cart.objects.get_or_create(user=request.user)
-        return cart
+        return Cart.of(request.user, current_store())
 
 
 class CartView(BaseCartView, generics.GenericAPIView):
@@ -48,6 +48,7 @@ class CartView(BaseCartView, generics.GenericAPIView):
         else:
             item.quantity = quantity
         item.save()
+        cart.invalidate_shipping()
 
         cart_serializer = CartSerializer(cart, context={"request": request})
         return Response(cart_serializer.data, status=status.HTTP_201_CREATED)
@@ -82,7 +83,7 @@ class CartItemDetailView(BaseCartView, generics.GenericAPIView):
             qty = int(qty)
             if qty < 1:
                 raise ValueError
-        except ValueError:
+        except (TypeError, ValueError):
             return Response(
                 {"detail": "Quantidade inválida."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -96,6 +97,7 @@ class CartItemDetailView(BaseCartView, generics.GenericAPIView):
 
         item.quantity = qty
         item.save()
+        cart.invalidate_shipping()
 
         serializer = CartSerializer(cart, context={"request": request})
         return Response(serializer.data)
@@ -112,11 +114,11 @@ class CartItemDetailView(BaseCartView, generics.GenericAPIView):
             )
 
         item.delete()
+        cart.invalidate_shipping()
         serializer = CartSerializer(cart, context={"request": request})
         return Response(serializer.data, status=status.HTTP_200_OK)
 
-from apps.orders.models import Coupon
-from django.utils import timezone
+from apps.orders.pricing import coupon_problem, find_coupon
 from .serializers import ApplyCouponSerializer
 
 class ApplyCouponView(BaseCartView, generics.GenericAPIView):
@@ -128,30 +130,10 @@ class ApplyCouponView(BaseCartView, generics.GenericAPIView):
         cart = self.get_cart(request)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        code = serializer.validated_data["code"].strip().upper()
-
-        try:
-            coupon = Coupon.objects.get(code=code, active=True)
-        except Coupon.DoesNotExist:
-            return Response({"detail": "Cupom inválido ou expirado."}, status=status.HTTP_400_BAD_REQUEST)
-
-        now = timezone.now()
-        if not (coupon.valid_from <= now <= coupon.valid_to):
-            return Response({"detail": "Este cupom não está vigente."}, status=status.HTTP_400_BAD_REQUEST)
-            
-        # Regras de Negócio: Primeira compra
-        if coupon.is_first_purchase_only:
-            from apps.orders.models import Order
-            if Order.objects.filter(user=request.user).exists():
-                return Response({"detail": "Este cupom é válido apenas para a primeira compra."}, status=status.HTTP_400_BAD_REQUEST)
-                
-        # Valor mínimo do carrinho
-        if coupon.min_cart_value and cart.subtotal < coupon.min_cart_value:
-            return Response({"detail": f"Este cupom exige um valor mínimo de R$ {coupon.min_cart_value}."}, status=status.HTTP_400_BAD_REQUEST)
-            
-        # Limite de usos globais
-        if coupon.max_uses is not None and coupon.current_uses >= coupon.max_uses:
-            return Response({"detail": "Este cupom esgotou o limite de usos."}, status=status.HTTP_400_BAD_REQUEST)
+        coupon = find_coupon(serializer.validated_data["code"], cart.sellers())
+        problem = coupon_problem(coupon, request.user, list(cart.items.select_related("variant__product")))
+        if problem:
+            return Response({"detail": problem}, status=status.HTTP_400_BAD_REQUEST)
 
         cart.coupon = coupon
         cart.save()
@@ -174,7 +156,8 @@ class TriggerAbandonedEmailsView(APIView):
         return Response({"status": "success", "result": result})
 
 
-from apps.orders.services.melhor_envio import MelhorEnvioService
+from apps.orders.services.melhor_envio import MelhorEnvioService, ShippingUnavailable
+from apps.orders.shipping import flat_price, melhor_envio_token
 from .serializers import ShippingQuoteSerializer, ShippingSelectSerializer
 
 class CartShippingQuoteView(BaseCartView, generics.GenericAPIView):
@@ -206,50 +189,47 @@ class CartShippingQuoteView(BaseCartView, generics.GenericAPIView):
                 "insurance_value": float(item.variant.effective_price * item.quantity)
             })
 
-        # Frete fixo: uma opção por loja, com preço imposto pelo servidor (sem cotação externa).
-        from django.conf import settings as dj_settings
-        if dj_settings.SHIPPING_MODE == "flat":
-            price = str(dj_settings.FLAT_SHIPPING_PRICE)
-            quotes = {
-                str(seller.id): {
+        quotes = {}
+
+        for seller, items in sellers_items.items():
+            # Frete fixo: uma opção, com preço imposto pelo servidor (sem cotação externa).
+            fixed = flat_price(seller)
+            if fixed is not None:
+                price = str(fixed)
+                quotes[str(seller.id)] = {
                     "store_name": seller.store_name,
                     "options": [{
                         "id": "flat", "name": "Envio padrão — todo o Brasil", "price": price,
                         "custom_price": price, "company": {"name": seller.store_name}, "delivery_time": None,
                     }],
                 }
-                for seller in sellers_items
-            }
-            cart.destination_cep = dest_cep
-            cart.selected_shipping = {}
-            cart.save(update_fields=["destination_cep", "selected_shipping"])
-            return Response(quotes)
+                continue
 
-        me_service = MelhorEnvioService()
-        quotes = {}
-
-        for seller, items in sellers_items.items():
             # Busca o CEP de origem direto do cadastro do Lojista
             origin_cep = seller.origin_cep or "01001000" # Fallback extremo se o lojista não tiver preenchido (só p/ lojas antigas)
             
             try:
-                seller_quotes = me_service.calculate_shipping(origin_cep, dest_cep, items)
+                seller_quotes = MelhorEnvioService(melhor_envio_token(seller)).calculate_shipping(origin_cep, dest_cep, items)
                 quotes[str(seller.id)] = {
                     "store_name": seller.store_name,
                     "options": seller_quotes
                 }
-            except Exception as e:
-                quotes[str(seller.id)] = {
-                    "store_name": seller.store_name,
-                    "error": str(e)
-                }
+            except ShippingUnavailable as exc:
+                quotes[str(seller.id)] = {"store_name": seller.store_name, "error": str(exc)}
 
         # Nova cotação invalida as escolhas anteriores (outro CEP, outra sacola).
         cart.destination_cep = dest_cep
-        cart.selected_shipping = {}
-        cart.save(update_fields=["destination_cep", "selected_shipping"])
-
+        self._store_quotes(cart, quotes)
         return Response(quotes)
+
+    @staticmethod
+    def _store_quotes(cart, quotes):
+        cart.shipping_quotes = {
+            seller_id: {str(option["id"]): option for option in quote.get("options", [])}
+            for seller_id, quote in quotes.items()
+        }
+        cart.selected_shipping = {}
+        cart.save(update_fields=["destination_cep", "selected_shipping", "shipping_quotes"])
 
 class CartShippingSelectView(BaseCartView, generics.GenericAPIView):
     permission_classes = [permissions.IsAuthenticated]
@@ -267,7 +247,19 @@ class CartShippingSelectView(BaseCartView, generics.GenericAPIView):
         if not isinstance(selected, dict):
             return Response({"detail": "Formato inválido. Esperado um dicionário."}, status=status.HTTP_400_BAD_REQUEST)
 
-        cart.selected_shipping = selected
+        # Só o id da opção vale; nome, prazo e preço saem da cotação guardada no servidor.
+        chosen = {}
+        for seller_id, option in selected.items():
+            option_id = option.get("id") if isinstance(option, dict) else option
+            quoted = (cart.shipping_quotes or {}).get(str(seller_id), {}).get(str(option_id))
+            if quoted is None:
+                return Response(
+                    {"detail": "Esta opção de frete não vale mais. Calcule o frete de novo."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            chosen[str(seller_id)] = quoted
+
+        cart.selected_shipping = chosen
         cart.save(update_fields=["selected_shipping"])
 
         return Response(CartSerializer(cart, context={"request": request}).data)

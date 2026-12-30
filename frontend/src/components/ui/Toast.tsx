@@ -38,7 +38,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const getIcon = (type: ToastType) => {
     switch (type) {
       case "success":
-        return <CheckCircle className="w-5 h-5 text-emerald-400" />;
+        return <CheckCircle className="w-5 h-5 text-emerald-600" />;
       case "error":
         return <XCircle className="w-5 h-5 text-rose-400" />;
       case "warning":
@@ -67,13 +67,13 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             >
               <div className="flex items-center gap-3">
                 <div className="shrink-0">{getIcon(t.type)}</div>
-                <p className="text-sm font-semibold text-white/90 leading-tight">
+                <p className="text-sm font-semibold text-foreground leading-tight">
                   {t.message}
                 </p>
               </div>
               <button
                 onClick={() => removeToast(t.id)}
-                className="shrink-0 text-white/40 hover:text-foreground/80 p-1 rounded-lg hover:bg-black/[0.04] transition-all"
+                className="shrink-0 text-muted-foreground hover:text-foreground p-1 rounded-lg hover:bg-black/[0.04] transition-all"
               >
                 <X className="w-4 h-4" />
               </button>

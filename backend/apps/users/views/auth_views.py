@@ -1,16 +1,20 @@
 from rest_framework import generics, status
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
-from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from apps.users.serializers import (
     ChangePasswordSerializer,
     CustomTokenObtainPairSerializer,
+    RefreshSerializer,
     UserRegisterSerializer,
     UserProfileSerializer,
 )
+from apps.stores.logins import record_login, second_factor_problem
+from apps.users.throttles import LoginAccountThrottle, LoginIPThrottle
 
 
 class RegisterView(generics.CreateAPIView):
@@ -107,6 +111,27 @@ class LoginView(TokenObtainPairView):
     """POST /api/v1/auth/login/ — retorna access + refresh + dados do usuário."""
     serializer_class = CustomTokenObtainPairSerializer
     permission_classes = [AllowAny]
+    throttle_classes = [LoginAccountThrottle, LoginIPThrottle]
+
+    def post(self, request, *args, **kwargs):
+        email = str(request.data.get("email", ""))
+        serializer = self.get_serializer(data=request.data)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except AuthenticationFailed:
+            record_login(request, email=email, method="password", success=False, reason="invalid_credentials")
+            raise
+        user = serializer.user
+        refused = second_factor_problem(request, user, "password")
+        if refused is not None:
+            return refused
+        record_login(request, email=user.email, user=user, method="password", success=True)
+        return Response(serializer.validated_data)
+
+
+class RefreshView(TokenRefreshView):
+    """POST /api/v1/auth/token/refresh/ — renova a sessão, exceto se a senha mudou depois dela."""
+    serializer_class = RefreshSerializer
 
 
 class LogoutView(APIView):
@@ -141,7 +166,13 @@ class ChangePasswordView(APIView):
         from apps.users.notifications import notify_password_changed
         notify_password_changed(request.user)
 
-        return Response({"detail": "Senha alterada com sucesso."}, status=status.HTTP_200_OK)
+        # As outras sessões param de renovar; esta continua com tokens novos.
+        refresh = RefreshToken.for_user(request.user)
+        return Response({
+            "detail": "Senha alterada com sucesso.",
+            "refresh": str(refresh),
+            "access": str(refresh.access_token),
+        })
 
 
 from django.conf import settings
@@ -154,6 +185,7 @@ User = get_user_model()
 class GoogleLoginView(APIView):
     """POST /api/v1/auth/google/ — valida token do google e loga/cria usuário."""
     permission_classes = [AllowAny]
+    throttle_classes = [LoginIPThrottle]
 
     def post(self, request):
         token = request.data.get("token")
@@ -169,6 +201,8 @@ class GoogleLoginView(APIView):
             idinfo = id_token.verify_oauth2_token(token, requests.Request(), settings.GOOGLE_CLIENT_ID)
             
             email = idinfo["email"]
+            if not idinfo.get("email_verified"):
+                return Response({"detail": "Confirme este e-mail no Google antes de entrar."}, status=status.HTTP_400_BAD_REQUEST)
             first_name = idinfo.get("given_name", "")
             last_name = idinfo.get("family_name", "")
             
@@ -192,11 +226,19 @@ class GoogleLoginView(APIView):
                 user.save(update_fields=["is_active", "email_verified_at"])
                 created = True
 
-            # Se o usuário já existia mas não estava ativo, ativa agora (pois o Google já validou o email)
-            if not created and not user.is_active:
+            # Cadastro que nunca confirmou o e-mail: o Google acabou de provar de quem ele é. A senha
+            # antiga pode ter sido criada por outra pessoa, então deixa de valer.
+            if not created and user.email_verified_at is None:
                 user.is_active = True
                 user.email_verified_at = timezone.now()
-                user.save(update_fields=["is_active", "email_verified_at"])
+                user.set_unusable_password()
+                user.save(update_fields=["is_active", "email_verified_at", "password"])
+            if not user.is_active:
+                record_login(request, email=email, user=user, method="google", success=False, reason="inactive")
+                return Response({"detail": "Esta conta está desativada."}, status=status.HTTP_403_FORBIDDEN)
+            refused = second_factor_problem(request, user, "google")
+            if refused is not None:
+                return refused
 
             # Se o usuário não tinha nome, atualiza
             if not created and not user.first_name:
@@ -204,6 +246,7 @@ class GoogleLoginView(APIView):
                 user.last_name = last_name
                 user.save(update_fields=["first_name", "last_name"])
 
+            record_login(request, email=email, user=user, method="google", success=True)
             # Gera JWT do MySuperStore
             refresh = RefreshToken.for_user(user)
             return Response(

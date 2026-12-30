@@ -17,7 +17,7 @@ import {
 
 export default function SellerChatsPage() {
   const router = useRouter();
-  const { isAuthenticated, user } = useAuthStore();
+  const { isAuthenticated, _hydrated, user } = useAuthStore();
   
   const [rooms, setRooms] = useState<any[]>([]);
   const [activeRoom, setActiveRoom] = useState<any>(null);
@@ -29,6 +29,7 @@ export default function SellerChatsPage() {
 
   // Carrega as salas de chat
   useEffect(() => {
+    if (!_hydrated) return; // a sessão salva ainda está sendo lida
     if (!isAuthenticated) {
       router.push("/login");
       return;
@@ -40,7 +41,7 @@ export default function SellerChatsPage() {
       })
       .catch(err => console.error(err))
       .finally(() => setLoadingRooms(false));
-  }, [isAuthenticated, router]);
+  }, [_hydrated, isAuthenticated, router]);
 
   // Rola para o fim da tela ao receber mensagens
   useEffect(() => {

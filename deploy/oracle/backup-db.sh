@@ -5,6 +5,8 @@ umask 077
 
 APP_DIR=/home/ubuntu/mysuperstore
 BACKUP_DIR=$APP_DIR/shared/backups
+# Opcional, uma linha só: BACKUP_UPLOAD_URL=<pre-authenticated request do bucket, terminado em /o/>
+UPLOAD_ENV=$APP_DIR/shared/backup.env
 KEEP_DAYS=${KEEP_DAYS:-7}
 
 mkdir -p "$BACKUP_DIR"
@@ -33,4 +35,30 @@ fi
 mv "$out.tmp" "$out"
 
 find "$BACKUP_DIR" -name 'mysuperstore-*.dump' -mtime +"$KEEP_DAYS" -delete
-echo "Backup OK: $out ($(du -h "$out" | cut -f1))"
+size=$(du -h "$out" | cut -f1)
+
+# Cópia fora do servidor. O endereço é um segredo: vai pela entrada do curl, nunca na linha de comando.
+where="só no servidor"
+failed=0
+upload_url=""
+[ -f "$UPLOAD_ENV" ] && upload_url=$(sed -n 's/^BACKUP_UPLOAD_URL=//p' "$UPLOAD_ENV" | tr -d '\r"')
+if [ -n "$upload_url" ]; then
+  if printf 'url = "%s/%s"\n' "${upload_url%/}" "$(basename "$out")" |
+      curl --config - --silent --fail --retry 3 --max-time 1800 --upload-file "$out" >/dev/null; then
+    where="com cópia externa"
+  else
+    where="a cópia externa falhou"
+    failed=1
+    echo "Backup local OK, mas a cópia externa falhou" >&2
+  fi
+fi
+
+# Sinal para a tela Saúde do sistema. Sem ele o backup continua valendo.
+api=$(sudo docker ps -q --filter "name=^/?mysuperstore-api" | head -n1)
+if [ -n "$api" ]; then
+  sudo docker exec "$api" python manage.py mark_backup "$size, $where" >/dev/null ||
+    echo "Backup feito, mas a tela de saúde não foi avisada" >&2
+fi
+
+echo "Backup OK: $out ($size, $where)"
+exit "$failed"

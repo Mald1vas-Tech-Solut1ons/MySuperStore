@@ -30,7 +30,12 @@ import {
   Image as ImageIcon,
   Ticket,
   Users,
+  Tags,
+  Undo2,
+  BarChart3,
+  Palette,
 } from "lucide-react";
+import { StoreSwitcher } from "@/components/panel/StoreSwitcher";
 
 // Paleta fixa de cores da loja — precisa bater com STORE_COLORS no backend.
 const STORE_COLORS: { name: string; hex: string }[] = [
@@ -43,6 +48,24 @@ const STORE_COLORS: { name: string; hex: string }[] = [
   { name: "Branco", hex: "#FFFFFF" },
   { name: "Preto", hex: "#000000" },
   { name: "Verde", hex: "#22C55E" },
+];
+
+const EVERYONE = ["owner", "manager", "editor"];
+const MANAGERS = ["owner", "manager"];
+const AREAS = [
+  { href: "/seller/dashboard/orders", label: "Pedidos", icon: ShoppingBag, roles: MANAGERS },
+  { href: "/seller/dashboard/products", label: "Produtos", icon: Package, roles: EVERYONE },
+  { href: "/seller/dashboard/categories", label: "Categorias", icon: Tags, roles: EVERYONE },
+  { href: "/seller/dashboard/finance", label: "Financeiro", icon: DollarSign, roles: MANAGERS },
+  { href: "/seller/dashboard/traffic", label: "Acessos", icon: Activity, roles: MANAGERS },
+  { href: "/seller/dashboard/coupons", label: "Cupons", icon: Ticket, roles: MANAGERS },
+  { href: "/seller/dashboard/banners", label: "Banners", icon: ImageIcon, roles: EVERYONE },
+  { href: "/seller?tab=devolucoes", label: "Devoluções", icon: Undo2, roles: MANAGERS },
+  { href: "/seller/dashboard/chats", label: "Mensagens", icon: MessageCircle, roles: EVERYONE },
+  { href: "/seller/dashboard/reviews", label: "Avaliações", icon: Star, roles: EVERYONE },
+  { href: "/seller/dashboard/analytics", label: "Desempenho", icon: BarChart3, roles: MANAGERS },
+  { href: "/seller/dashboard/storefront", label: "Aparência e frete", icon: Palette, roles: ["owner"] },
+  { href: "/seller/dashboard/team", label: "Equipe", icon: Users, roles: EVERYONE },
 ];
 
 const MAX_VIDEO_BYTES = 30 * 1024 * 1024; // 30 MB
@@ -70,6 +93,7 @@ function DashboardContent() {
   const isOwner = storeRole === "owner";
   const canManage = storeRole === "owner" || storeRole === "manager";
   const [store, setStore] = useState<any>(null);
+  const [siteUrl, setSiteUrl] = useState("");
   const [errorType, setErrorType] = useState<"no_store" | "other" | null>(null);
   
   // Form para nova loja
@@ -108,6 +132,13 @@ function DashboardContent() {
     try {
       const { data } = await sellerApi.me();
       setStore(data);
+      // Loja com domínio próprio abre no endereço dela.
+      sellerApi.storefront.get()
+        .then((res) => {
+          const main = res.data.domains.find((d: any) => d.is_primary) ?? res.data.domains[0];
+          if (main) setSiteUrl(`https://${main.host}`);
+        })
+        .catch(() => {});
     } catch (err: any) {
       const st = err.response?.status;
       if (st === 403 || st === 404) {
@@ -365,7 +396,7 @@ function DashboardContent() {
             <div className="space-y-3 w-full md:w-auto">
               <div>
                 <h1 className="text-3xl md:text-4xl font-display font-black text-foreground tracking-tight">{store.store_name}</h1>
-                <p className="text-sm text-muted-foreground mt-1">Gerenciamento financeiro e catálogo do marketplace</p>
+                <p className="text-sm text-muted-foreground mt-1">Vendas, produtos e aparência da sua loja</p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -399,8 +430,9 @@ function DashboardContent() {
             </div>
 
             <div className="w-full md:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <StoreSwitcher />
               <button
-                onClick={() => window.open(`/s/${store.slug}`, '_blank')}
+                onClick={() => window.open(siteUrl || `/s/${store.slug}`, '_blank')}
                 className="px-5 py-2.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-bold flex items-center justify-center gap-2 transition-all text-sm shadow-md"
               >
                 <Store className="h-4 w-4" />
@@ -437,79 +469,18 @@ function DashboardContent() {
 
           {/* Menu de Navegação Secundário */}
           <div className="w-full mt-4">
-            <div className="grid grid-cols-2 sm:flex sm:flex-row sm:items-center gap-3 w-full">
-              <Link
-                href="/seller/dashboard/products"
-                className="px-4 py-3 sm:py-2.5 rounded-xl bg-card border border-border/40 hover:border-primary/50 hover:bg-primary/5 text-foreground font-medium flex flex-col sm:flex-row items-center sm:justify-start justify-center gap-2 sm:gap-2.5 transition-all text-sm group shadow-sm text-center"
-              >
-                <div className="p-1.5 rounded-md bg-primary/10 text-primary group-hover:scale-110 transition-transform">
-                  <Package className="h-5 w-5 sm:h-4 sm:w-4" />
-                </div>
-                <span>Produtos</span>
-              </Link>
-
-              <Link
-                href="/seller/dashboard/analytics"
-                className="px-4 py-3 sm:py-2.5 rounded-xl bg-card border border-border/40 hover:border-amber-500/50 hover:bg-amber-500/5 text-foreground font-medium flex flex-col sm:flex-row items-center sm:justify-start justify-center gap-2 sm:gap-2.5 transition-all text-sm group shadow-sm text-center"
-              >
-                <div className="p-1.5 rounded-md bg-amber-500/10 text-amber-500 group-hover:scale-110 transition-transform">
-                  <Activity className="h-5 w-5 sm:h-4 sm:w-4" />
-                </div>
-                <span>Analytics & KPIs</span>
-              </Link>
-
-              <Link 
-                href="/seller/dashboard/reviews"
-                className="px-4 py-3 sm:py-2.5 rounded-xl bg-card border border-border/40 hover:border-yellow-500/50 hover:bg-yellow-500/5 text-foreground font-medium flex flex-col sm:flex-row items-center sm:justify-start justify-center gap-2 sm:gap-2.5 transition-all text-sm group shadow-sm text-center"
-              >
-                <div className="p-1.5 rounded-md bg-yellow-500/10 text-yellow-500 group-hover:scale-110 transition-transform">
-                  <Star className="h-5 w-5 sm:h-4 sm:w-4" />
-                </div>
-                <span>Reputação</span>
-              </Link>
-
-              <Link 
-                href="/seller/dashboard/chats"
-                className="px-4 py-3 sm:py-2.5 rounded-xl bg-card border border-border/40 hover:border-blue-500/50 hover:bg-blue-500/5 text-foreground font-medium flex flex-col sm:flex-row items-center sm:justify-start justify-center gap-2 sm:gap-2.5 transition-all text-sm group shadow-sm text-center"
-              >
-                <div className="p-1.5 rounded-md bg-blue-500/10 text-blue-500 group-hover:scale-110 transition-transform">
-                  <MessageCircle className="h-5 w-5 sm:h-4 sm:w-4" />
-                </div>
-                <span>Mensagens</span>
-              </Link>
-
-              <Link
-                href="/seller/dashboard/banners"
-                className="px-4 py-3 sm:py-2.5 rounded-xl bg-card border border-border/40 hover:border-pink-500/50 hover:bg-pink-500/5 text-foreground font-medium flex flex-col sm:flex-row items-center sm:justify-start justify-center gap-2 sm:gap-2.5 transition-all text-sm group shadow-sm text-center"
-              >
-                <div className="p-1.5 rounded-md bg-pink-500/10 text-pink-500 group-hover:scale-110 transition-transform">
-                  <ImageIcon className="h-5 w-5 sm:h-4 sm:w-4" />
-                </div>
-                <span>Banners</span>
-              </Link>
-
-              {canManage && (
+            <nav aria-label="Áreas do painel" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              {AREAS.filter((area) => area.roles.includes(storeRole)).map(({ href, label, icon: Icon }) => (
                 <Link
-                  href="/seller/dashboard/coupons"
-                  className="px-4 py-3 sm:py-2.5 rounded-xl bg-card border border-border/40 hover:border-emerald-500/50 hover:bg-emerald-500/5 text-foreground font-medium flex flex-col sm:flex-row items-center sm:justify-start justify-center gap-2 sm:gap-2.5 transition-all text-sm group shadow-sm text-center"
+                  key={href}
+                  href={href}
+                  className="flex min-h-14 items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold text-foreground transition-colors hover:border-primary/60"
                 >
-                  <div className="p-1.5 rounded-md bg-emerald-500/10 text-emerald-500 group-hover:scale-110 transition-transform">
-                    <Ticket className="h-5 w-5 sm:h-4 sm:w-4" />
-                  </div>
-                  <span>Cupons</span>
+                  <Icon aria-hidden className="h-5 w-5 shrink-0 text-primary" />
+                  {label}
                 </Link>
-              )}
-
-              <Link
-                href="/seller/dashboard/team"
-                className="px-4 py-3 sm:py-2.5 rounded-xl bg-card border border-border/40 hover:border-violet-500/50 hover:bg-violet-500/5 text-foreground font-medium flex flex-col sm:flex-row items-center sm:justify-start justify-center gap-2 sm:gap-2.5 transition-all text-sm group shadow-sm text-center"
-              >
-                <div className="p-1.5 rounded-md bg-violet-500/10 text-violet-500 group-hover:scale-110 transition-transform">
-                  <Users className="h-5 w-5 sm:h-4 sm:w-4" />
-                </div>
-                <span>Equipe</span>
-              </Link>
-            </div>
+              ))}
+            </nav>
           </div>
 
 
@@ -557,7 +528,7 @@ function DashboardContent() {
                 <h2 className="text-3xl font-display font-bold text-foreground">
                   R$ {Number(store.pending_payout).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
                 </h2>
-                <p className="text-xs text-muted-foreground">Comissão da plataforma: {store.commission_rate}%</p>
+                <p className="text-xs text-muted-foreground">Comissão da plataforma: {(Number(store.commission_rate) * 100).toLocaleString("pt-BR")}%</p>
               </div>
             </div>}
           </div>

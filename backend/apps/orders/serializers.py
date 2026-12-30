@@ -1,11 +1,12 @@
-import redis
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 from apps.carts.models import Cart
 from apps.catalog.models import ProductVariant
-from .models import Order, OrderItem, SubOrder, ReturnRequest
+from apps.stores.tenancy import client_ip, current_store, store_settings
+from .models import Order, OrderItem, OrderStatus, SubOrder, ReturnRequest
+from .pricing import coupon_discount, coupon_problem, find_coupon
 
 class ReturnRequestSerializer(serializers.ModelSerializer):
     class Meta:
@@ -54,6 +55,35 @@ class SubOrderSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+        read_only_fields = fields
+
+
+class SellerSubOrderSerializer(SubOrderSerializer):
+    """Venda vista pela loja: com o endereço de entrega, que só aparece depois do pagamento."""
+    delivery = serializers.SerializerMethodField()
+
+    class Meta(SubOrderSerializer.Meta):
+        fields = [*SubOrderSerializer.Meta.fields, "delivery"]
+        read_only_fields = fields
+
+    def get_delivery(self, obj):
+        if obj.status not in (
+            OrderStatus.CONFIRMED, OrderStatus.PROCESSING, OrderStatus.SHIPPED, OrderStatus.DELIVERED
+        ):
+            return None
+        order = obj.order
+        return {
+            field: getattr(order, f"address_{field}")
+            for field in ("recipient", "cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf")
+        }
+
+
+class DispatchSerializer(serializers.Serializer):
+    """O que o lojista pode mudar numa venda: andamento e dados de envio. Nunca valores."""
+    status = serializers.ChoiceField(choices=OrderStatus.choices)
+    tracking_code = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=300)
+    carrier_name = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=50)
+    estimated_delivery_date = serializers.DateField(required=False, allow_null=True)
 
 
 class OrderSerializer(serializers.ModelSerializer):
@@ -117,7 +147,7 @@ class OrderCreateSerializer(serializers.ModelSerializer):
     def validate(self, data):
         user = self.context["request"].user
         try:
-            cart = Cart.objects.get(user=user)
+            cart = Cart.objects.get(user=user, store=current_store())
         except Cart.DoesNotExist:
             raise serializers.ValidationError("Carrinho não encontrado.")
 
@@ -127,6 +157,11 @@ class OrderCreateSerializer(serializers.ModelSerializer):
         # Validação transacional de estoque
         for item in cart.items.all():
             variant = item.variant
+            conf = store_settings(variant.product.seller)
+            if not variant.is_purchasable or (conf and conf.catalog_only):
+                raise serializers.ValidationError(
+                    f"{variant.product.name} não está mais à venda. Remova da sacola para continuar."
+                )
             if variant.stock < item.quantity:
                 raise serializers.ValidationError(
                     f"Estoque insuficiente para o produto {variant.product.name} ({variant.sku}). Restam apenas {variant.stock} unidades."
@@ -134,34 +169,17 @@ class OrderCreateSerializer(serializers.ModelSerializer):
 
         coupon_code = data.get("coupon_code")
         if coupon_code:
-            from apps.orders.models import Coupon
-            from django.utils import timezone
-            try:
-                coupon = Coupon.objects.get(code=coupon_code, active=True)
-                now = timezone.now()
-                if now < coupon.valid_from or now > coupon.valid_to:
-                    raise serializers.ValidationError({"coupon_code": "Este cupom expirou ou ainda não é válido."})
-                # Check if it's seller specific
-                if coupon.seller:
-                    # check if any item is from this seller
-                    seller_matched = any(item.variant.product.seller == coupon.seller for item in cart.items.all())
-                    if not seller_matched:
-                        raise serializers.ValidationError({"coupon_code": f"Este cupom só é válido para produtos da loja {coupon.seller.store_name}."})
-            except Coupon.DoesNotExist:
-                raise serializers.ValidationError({"coupon_code": "Cupom inválido ou inativo."})
+            problem = coupon_problem(find_coupon(coupon_code, cart.sellers()), user, list(cart.items.select_related("variant__product")))
+            if problem:
+                raise serializers.ValidationError({"coupon_code": problem})
 
         return data
 
     def create(self, validated_data):
         user = self.context["request"].user
-        cart = Cart.objects.get(user=user)
-        cart_items = list(cart.items.all())
-
-        # Conectar ao Redis
-        try:
-            redis_client = redis.from_url(settings.CELERY_BROKER_URL)
-        except Exception:
-            redis_client = None
+        store = current_store()
+        cart = Cart.objects.get(user=user, store=store)
+        cart_items = list(cart.items.select_related("variant__product__seller"))
 
         with transaction.atomic():
             # 1. Bloqueia os registros no banco para evitar race conditions
@@ -169,75 +187,60 @@ class OrderCreateSerializer(serializers.ModelSerializer):
                 ProductVariant.objects.select_for_update().get(id=item.variant.id)
 
             # 2. Gera o número do pedido legível
-            import datetime
-            import random
-            current_date = datetime.date.today().strftime("%Y%m%d")
-            rand_suffix = "".join(random.choices("0123456789", k=4))
-            order_number = f"{current_date}-{rand_suffix}"
+            # (6 dígitos: com 4, o sorteio repetia em dias de movimento e o pedido falhava)
+            import secrets
+            order_number = f"{timezone.localdate():%Y%m%d}-{secrets.randbelow(10**6):06d}"
 
             # 3. Calcula totais do pedido principal
             from decimal import Decimal, ROUND_HALF_UP
             subtotal = sum(item.subtotal for item in cart_items)
             # Frete: o CLIENTE paga. Vem das cotações que ele selecionou no carrinho
             # (cart.selected_shipping = {seller_id: {price, ...}}, via Melhor Envio).
-            selected_shipping = cart.selected_shipping or {}
             shipping = cart.quoted_shipping_total  # frete cotado; o grátis é decidido abaixo, com o desconto deste pedido
 
             # Sem código explícito, vale o cupom aplicado na sacola: o total que o
             # cliente viu já tinha esse desconto e o pedido precisa bater com ele.
-            coupon_code = validated_data.pop("coupon_code", None) or (cart.coupon.code if cart.coupon_id else None)
+            coupon_code = validated_data.pop("coupon_code", None)
+            found = find_coupon(coupon_code, cart.sellers()) if coupon_code else cart.coupon
             discount = 0
             coupon = None
-            if coupon_code:
+            if coupon_code or found:
                 from django.db.models import F
-                from apps.orders.models import Coupon, Order as OrderModel
+                from apps.orders.models import Coupon
 
                 # O "aplicar cupom" do carrinho é só consultivo: aqui, dentro da
                 # transação e com o cupom travado, revalida tudo e consome 1 uso.
-                # Sem isto o contador nunca subia e max_uses/1ª compra eram burláveis.
-                coupon = Coupon.objects.select_for_update().filter(code=coupon_code).first()
-                now = timezone.now()
-                if not coupon or not coupon.active or not (coupon.valid_from <= now <= coupon.valid_to):
-                    raise serializers.ValidationError({"coupon_code": "Cupom inválido, inativo ou fora da vigência."})
-                if coupon.max_uses is not None and coupon.current_uses >= coupon.max_uses:
-                    raise serializers.ValidationError({"coupon_code": "Este cupom esgotou o limite de usos."})
-                if coupon.min_cart_value and Decimal(str(subtotal)) < coupon.min_cart_value:
-                    raise serializers.ValidationError({"coupon_code": f"Este cupom exige um valor mínimo de R$ {coupon.min_cart_value}."})
-                if coupon.is_first_purchase_only and OrderModel.objects.filter(user=user).exists():
-                    raise serializers.ValidationError({"coupon_code": "Este cupom é válido apenas para a primeira compra."})
-                if coupon.seller and not any(item.variant.product.seller_id == coupon.seller_id for item in cart_items):
-                    raise serializers.ValidationError({"coupon_code": "Este cupom não vale para os produtos do carrinho."})
+                coupon = Coupon.objects.select_for_update().get(pk=found.pk) if found else None
+                problem = coupon_problem(coupon, user, cart_items)
+                if problem:
+                    raise serializers.ValidationError({"coupon_code": problem})
                 Coupon.objects.filter(pk=coupon.pk).update(current_uses=F("current_uses") + 1)
+                discount = coupon_discount(coupon, cart_items)
 
-                if coupon.discount_percentage:
-                    # Discount only applies to the seller's items if it's a seller coupon
-                    if coupon.seller:
-                        seller_subtotal = sum(item.subtotal for item in cart_items if item.variant.product.seller == coupon.seller)
-                        discount = seller_subtotal * (coupon.discount_percentage / 100)
-                    else:
-                        discount = subtotal * (coupon.discount_percentage / 100)
-                elif coupon.discount_amount:
-                    discount = coupon.discount_amount
-
-                validated_data["notes"] = f"Cupom aplicado: {coupon_code} (-R$ {discount:.2f})\n" + validated_data.get("notes", "")
+                validated_data["notes"] = f"Cupom aplicado: {coupon.code} (-R$ {discount:.2f})\n" + validated_data.get("notes", "")
 
             # Frete grátis medido nos produtos já com o desconto DESTE pedido (o servidor decide,
             # não o carrinho: o cupom do checkout pode diferir do salvo no carrinho).
-            from django.conf import settings as dj_settings
-            free_shipping = (Decimal(str(subtotal)) - Decimal(str(discount or 0))) >= dj_settings.FREE_SHIPPING_MIN
+            free_shipping = (Decimal(str(subtotal)) - Decimal(str(discount or 0))) >= cart.free_shipping_min
             if free_shipping:
                 shipping = Decimal("0")
+            elif cart.sellers_missing_shipping():
+                raise serializers.ValidationError(
+                    {"detail": "Escolha o frete de cada loja antes de fechar o pedido."}
+                )
             # Total final = (produtos - desconto) + frete. O desconto NÃO incide no frete.
             total = max(Decimal("0"), Decimal(str(subtotal)) - Decimal(str(discount or 0))) + Decimal(str(shipping))
 
             # 4. Cria a Order principal
             order = Order.objects.create(
                 user=user,
+                store=store,
                 order_number=order_number,
                 subtotal=subtotal,
                 shipping=shipping,
                 total=total,
-                ip_address=self.context["request"].META.get("REMOTE_ADDR"),
+                coupon=coupon,
+                ip_address=client_ip(self.context["request"]),
                 **validated_data,
             )
 
@@ -283,7 +286,7 @@ class OrderCreateSerializer(serializers.ModelSerializer):
                 # Frete deste lojista (cliente paga; o valor vai para o lojista
                 # pagar a etiqueta no Melhor Envio). Comissão NÃO incide sobre frete.
                 # Frete grátis: o cliente não paga e a loja não recebe frete (ela paga a etiqueta).
-                sub_shipping = Decimal("0") if free_shipping else cart.seller_shipping_price(seller.id)
+                sub_shipping = Decimal("0") if free_shipping else cart.seller_shipping_price(seller)
                 commission = round(sub_subtotal * seller.commission_rate, 2)
                 # Lojista recebe: (produto - comissão) + frete cheio.
                 seller_amount = (sub_subtotal - commission) + sub_shipping
@@ -312,6 +315,7 @@ class OrderCreateSerializer(serializers.ModelSerializer):
                         variant_attributes=attributes,
                         quantity=item.quantity,
                         unit_price=item.variant.effective_price,
+                        unit_cost=item.variant.cost,
                         total=item.subtotal,
                     )
 
@@ -326,17 +330,6 @@ class OrderCreateSerializer(serializers.ModelSerializer):
                         raise serializers.ValidationError(
                             {"detail": f"{item.variant.product.name} acabou de esgotar. Atualize sua sacola."}
                         )
-
-                    # Reserva estoque no Redis com TTL de 15 minutos (900s)
-                    if redis_client:
-                        try:
-                            redis_client.setex(
-                                f"stock_reserve:{order.id}:{item.variant.id}",
-                                900,
-                                item.quantity,
-                            )
-                        except Exception:
-                            pass
 
             # 6. Atualiza data do carrinho para fins de analytics (carrinho já não é limpo imediatamente)
             cart.updated_at = timezone.now()

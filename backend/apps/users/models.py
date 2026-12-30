@@ -1,6 +1,7 @@
 import uuid
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
 from django.db import models
+from django.utils import timezone
 from .managers import UserManager
 
 
@@ -29,6 +30,13 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_staff = models.BooleanField(default=False)
     email_verified_at = models.DateTimeField(null=True, blank=True)
     date_joined = models.DateTimeField(auto_now_add=True)
+    # Sessões abertas antes desta data deixam de renovar (ver RefreshSerializer).
+    password_changed_at = models.DateTimeField(null=True, blank=True, editable=False)
+
+    # Segundo fator (aplicativo autenticador). O segredo fica cifrado.
+    # db_default: se o deploy voltar atrás, o código antigo continua cadastrando clientes.
+    totp_enabled = models.BooleanField(default=False, db_default=False)
+    totp_secret_encrypted = models.TextField(blank=True, default="", db_default="", editable=False)
 
     objects = UserManager()
 
@@ -39,6 +47,17 @@ class User(AbstractBaseUser, PermissionsMixin):
         verbose_name = "usuário"
         verbose_name_plural = "usuários"
         ordering = ["-date_joined"]
+
+    def set_password(self, raw_password):
+        super().set_password(raw_password)
+        self.password_changed_at = timezone.now()
+
+    def save(self, *args, **kwargs):
+        # Quem salva só a senha também precisa gravar a data da troca.
+        fields = kwargs.get("update_fields")
+        if fields is not None and "password" in fields:
+            kwargs["update_fields"] = {*fields, "password_changed_at"}
+        super().save(*args, **kwargs)
 
     @property
     def full_name(self):

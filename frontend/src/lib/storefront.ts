@@ -36,6 +36,15 @@ export type PublicStore = {
 
 export type StoreCategory = { id: string; name: string; slug: string; image: string | null };
 
+export type HomeBanner = {
+  id: number;
+  title: string;
+  subtitle: string;
+  cta_text: string;
+  image: string;
+  link_url: string;
+};
+
 const rows = <T,>(data: unknown): T[] =>
   Array.isArray(data) ? (data as T[]) : ((data as { results?: T[] })?.results ?? []);
 
@@ -57,6 +66,12 @@ export async function fetchProducts(params: {
 export async function fetchCategories(): Promise<StoreCategory[]> {
   const res = await catalogApi.categories();
   return rows<StoreCategory>(res.data);
+}
+
+/** Banners ativos do painel, já na ordem escolhida pela loja. */
+export async function fetchHomeBanners(): Promise<HomeBanner[]> {
+  const res = await catalogApi.banners();
+  return rows<HomeBanner>(res.data).filter((b) => b.image);
 }
 
 export const priceOf = (p: StoreProduct) => Number(p.promotional_price ?? p.min_price ?? p.base_price);

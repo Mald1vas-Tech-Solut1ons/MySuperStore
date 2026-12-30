@@ -24,8 +24,9 @@ def dispatch_webhook_task(self, payload):
     Tarefa assíncrona para despachar notificações de webhook para ERPs externos.
     Implementa retentativa automática em caso de falhas temporárias na rede ou servidor de destino.
     """
-    # URL padrão de mock caso nenhuma URL oficial de ERP esteja configurada nas chaves
-    webhook_url = getattr(settings, "EXTERNAL_ERP_WEBHOOK_URL", None) or "https://webhook.site/mock-erp-url"
+    webhook_url = getattr(settings, "EXTERNAL_ERP_WEBHOOK_URL", None)
+    if not webhook_url:
+        return "Nenhum ERP configurado."
 
     headers = {
         "Content-Type": "application/json",

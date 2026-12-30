@@ -3,8 +3,8 @@
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { Instagram, MessageCircle, ArrowUpRight } from "lucide-react";
-import { brand, whatsappLink, legalDocumentLabel, hasLegalInfo } from "@/config/brand";
-import { isSingleStore } from "@/config/storeMode";
+import { useStore } from "@/components/StoreProvider";
+import { whatsappLink, legalDocumentLabel, hasLegalInfo } from "@/config/brand";
 
 const helpLinks = [
   { label: "Trocas e devoluções", href: "/terms" },
@@ -13,7 +13,8 @@ const helpLinks = [
 ];
 
 export function SiteFooter() {
-  const whats = whatsappLink("Olá!");
+  const { brand, single } = useStore();
+  const whats = whatsappLink(brand, "Olá!");
   const year = new Date().getFullYear();
   const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atelie-clay rounded-sm";
   const headingClass = "text-[11px] uppercase tracking-[0.3em] text-atelie-cream/50 font-atelie";
@@ -43,7 +44,7 @@ export function SiteFooter() {
             <p className="mt-1 text-sm text-atelie-cream/60">{brand.shipping}</p>
           </div>
 
-          <nav aria-label="Comprar" className="font-atelie">
+          {brand.nav.length > 0 && <nav aria-label="Comprar" className="font-atelie">
             <p className={headingClass}>Comprar</p>
             <ul className="mt-4 space-y-2.5 text-sm">
               {brand.nav.map((item) => (
@@ -52,7 +53,7 @@ export function SiteFooter() {
                 </li>
               ))}
             </ul>
-          </nav>
+          </nav>}
 
           <nav aria-label="Ajuda" className="font-atelie">
             <p className={headingClass}>Ajuda</p>
@@ -76,9 +77,9 @@ export function SiteFooter() {
                     <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </a>
                 </li>
-              ) : (
-                <li className="text-atelie-cream/60">Atendimento pelo WhatsApp em breve</li>
-              )}
+              ) : brand.legal.email ? (
+                <li><a href={`mailto:${brand.legal.email}`} className={linkClass}>{brand.legal.email}</a></li>
+              ) : null}
               {brand.instagram ? (
                 <li>
                   <a href={`https://instagram.com/${brand.instagram}`} target="_blank" rel="noopener noreferrer" className={`inline-flex items-center gap-2 ${linkClass}`}>
@@ -92,7 +93,7 @@ export function SiteFooter() {
           </div>
         </div>
 
-        {hasLegalInfo && (
+        {hasLegalInfo(brand) && (
           <address className="not-italic mt-10 font-atelie text-xs leading-relaxed text-atelie-cream/55">
             {legalParts.map((part, i) => (
               <Fragment key={i}>
@@ -105,7 +106,7 @@ export function SiteFooter() {
 
         <div className="mt-12 border-t border-white/10 pt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between font-atelie text-xs text-atelie-cream/60">
           <p>© {year} {brand.fullName}</p>
-          {!isSingleStore ? (
+          {!single ? (
             <Link href="/white-label" className={creditClass}>
               Plataforma MySuperStore
             </Link>

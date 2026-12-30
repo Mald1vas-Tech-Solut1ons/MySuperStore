@@ -72,7 +72,11 @@ class StoreBannerViewSet(viewsets.ModelViewSet):
         return Banner.objects.filter(seller=get_store(self.request.user)).order_by("order", "-created_at")
 
     def perform_create(self, serializer):
-        serializer.save(seller=get_store(self.request.user))
+        extra = {}
+        if "active" not in self.request.data:
+            # Envio de formulário sem o campo vira False no DRF e o banner nascia escondido.
+            extra["active"] = True
+        serializer.save(seller=get_store(self.request.user), **extra)
 
 
 # -- Cupons --------------------------------------------------------------------
@@ -90,7 +94,7 @@ class StoreCouponSerializer(serializers.ModelSerializer):
         code = (value or "").strip().upper()
         if not code or not code.replace("-", "").replace("_", "").isalnum():
             raise serializers.ValidationError("Use só letras, números, - ou _.")
-        qs = Coupon.objects.filter(code__iexact=code)
+        qs = Coupon.objects.filter(code__iexact=code, seller=get_store(self.context["request"].user))
         if self.instance:
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():

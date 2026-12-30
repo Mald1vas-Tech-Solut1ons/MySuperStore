@@ -102,9 +102,11 @@ function SellerDashboard() {
     }
   }, [isAuthenticated, user, router]);
 
+  // Atalho do painel novo: /seller?tab=devolucoes
   useEffect(() => {
-
-  }, [searchParams, router]);
+    const tab = searchParams.get("tab");
+    if (tab) setActiveTab(tab);
+  }, [searchParams]);
 
   // Chat Polling
   useEffect(() => {
@@ -251,7 +253,7 @@ function SellerDashboard() {
       toast("Status do pedido atualizado com sucesso!", "success");
       fetchOrders();
     } catch (err) {
-      toast("Erro ao atualizar status. Verifique se a transição é válida.", "error");
+      toast((err as any).response?.data?.error || "Erro ao atualizar status.", "error");
     }
   };
 
@@ -700,11 +702,11 @@ function SellerDashboard() {
                           <td className="py-4">
                             <span className={`px-3 py-1 text-xs font-bold rounded-full ${
                               order.status === "delivered" ? "bg-emerald-500/10 text-emerald-400" 
-                              : order.status === "preparing" ? "bg-amber-500/10 text-amber-400" 
+                              : ["confirmed", "processing"].includes(order.status) ? "bg-amber-500/10 text-amber-400" 
                               : order.status === "shipped" ? "bg-blue-500/10 text-blue-400"
                               : "bg-neutral-500/10 text-neutral-400"
                             }`}>
-                              {order.status === 'pending' ? 'Pendente' : order.status === 'preparing' ? 'Preparando' : order.status === 'shipped' ? 'Enviado' : order.status === 'delivered' ? 'Entregue' : 'Cancelado'}
+                              {order.status === 'pending' ? 'Aguardando pagamento' : order.status === 'confirmed' ? 'Pago, a enviar' : order.status === 'processing' ? 'Preparando' : order.status === 'refunded' ? 'Reembolsado' : order.status === 'shipped' ? 'Enviado' : order.status === 'delivered' ? 'Entregue' : 'Cancelado'}
                             </span>
                           </td>
                         </tr>
@@ -1480,11 +1482,11 @@ function SellerDashboard() {
                           <div className="flex flex-col items-start gap-1">
                             <span className={`px-3 py-1 text-xs font-bold rounded-full ${
                               order.status === "delivered" ? "bg-emerald-500/10 text-emerald-400" 
-                              : order.status === "preparing" ? "bg-amber-500/10 text-amber-400" 
+                              : ["confirmed", "processing"].includes(order.status) ? "bg-amber-500/10 text-amber-400" 
                               : order.status === "shipped" ? "bg-blue-500/10 text-blue-400"
                               : "bg-neutral-500/10 text-neutral-400"
                             }`}>
-                              {order.status === 'pending' ? 'Pendente' : order.status === 'preparing' ? 'Preparando' : order.status === 'shipped' ? 'Enviado' : order.status === 'delivered' ? 'Entregue' : 'Cancelado'}
+                              {order.status === 'pending' ? 'Aguardando pagamento' : order.status === 'confirmed' ? 'Pago, a enviar' : order.status === 'processing' ? 'Preparando' : order.status === 'refunded' ? 'Reembolsado' : order.status === 'shipped' ? 'Enviado' : order.status === 'delivered' ? 'Entregue' : 'Cancelado'}
                             </span>
                             {order.tracking_code && (
                               <span className="text-[10px] text-neutral-500 font-mono tracking-wider ml-1 mt-1">Rastreio: {order.tracking_code}</span>
@@ -1493,10 +1495,10 @@ function SellerDashboard() {
                         </td>
                         <td className="py-4 text-right">
                           <div className="flex justify-end gap-1.5">
-                            {order.status === 'pending' && (
-                              <button onClick={() => handleUpdateStatus(order.id, 'preparing')} className="bg-amber-500/20 border border-amber-500/40 hover:bg-amber-500/30 text-amber-400 text-xs px-2.5 py-1.5 rounded-lg transition-colors font-bold">Preparar</button>
+                            {order.status === 'confirmed' && (
+                              <button onClick={() => handleUpdateStatus(order.id, 'processing')} className="bg-amber-500/20 border border-amber-500/40 hover:bg-amber-500/30 text-amber-400 text-xs px-2.5 py-1.5 rounded-lg transition-colors font-bold">Preparar</button>
                             )}
-                            {order.status === 'preparing' && (
+                            {['confirmed', 'processing'].includes(order.status) && (
                               <button onClick={() => handleUpdateStatus(order.id, 'shipped')} className="bg-blue-500/20 border border-blue-500/40 hover:bg-blue-500/30 text-blue-400 text-xs px-2.5 py-1.5 rounded-lg transition-colors font-bold">Enviar</button>
                             )}
                             {order.status === 'shipped' && (

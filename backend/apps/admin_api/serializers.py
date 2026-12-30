@@ -14,10 +14,28 @@ class AdminCouponSerializer(serializers.ModelSerializer):
             "valid_from", "valid_to", "active"
         ]
 
+    def validate_code(self, value):
+        code = (value or "").strip().upper()
+        if not code or not code.replace("-", "").replace("_", "").isalnum():
+            raise serializers.ValidationError("Use só letras, números, - ou _.")
+        return code
+
     def validate(self, data):
-        # Must have either discount_percentage or discount_amount, but not both
-        percentage = data.get("discount_percentage")
-        amount = data.get("discount_amount")
+        code = data.get("code", getattr(self.instance, "code", ""))
+        seller = data.get("seller", getattr(self.instance, "seller", None))
+        same = Coupon.objects.filter(code__iexact=code, seller=seller)
+        if self.instance:
+            same = same.exclude(pk=self.instance.pk)
+        if same.exists():
+            raise serializers.ValidationError({"code": "Este código já está em uso nesta loja. Escolha outro."})
+
+        # Um tipo de desconto só, contando o que já está salvo quando a edição é parcial.
+        percentage = data.get("discount_percentage", getattr(self.instance, "discount_percentage", None))
+        amount = data.get("discount_amount", getattr(self.instance, "discount_amount", None))
+        if percentage is not None and percentage and not (0 < percentage <= 100):
+            raise serializers.ValidationError({"discount_percentage": "Percentual entre 1 e 100."})
+        if amount is not None and amount and amount <= 0:
+            raise serializers.ValidationError({"discount_amount": "Valor precisa ser maior que zero."})
 
         if percentage and amount:
             raise serializers.ValidationError("Um cupom não pode ter porcentagem e valor fixo ao mesmo tempo.")

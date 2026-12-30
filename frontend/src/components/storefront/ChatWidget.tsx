@@ -4,22 +4,23 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { MessageCircle, Send, X } from "lucide-react";
 import { api } from "@/lib/api";
-import { brand, whatsappLink } from "@/config/brand";
+import { useBrand } from "@/components/StoreProvider";
+import { whatsappLink } from "@/config/brand";
 import { brl } from "@/lib/storefront";
 
 type Product = { slug: string; name: string; price: number; image?: string | null };
 type Msg = { role: "user" | "assistant"; content: string; products?: Product[]; local?: boolean; wa?: boolean };
 
-const GREETING = brand.chat.greeting;
-const CHIPS = brand.chat.chips;
-const ERROR_TEXT = "Estou com muita procura agora. Fale com a gente pelo WhatsApp que respondemos rapidinho.";
-const WA_LINK = whatsappLink(`Olá! Vim pelo site e queria falar com o ${brand.shopNoun}.`);
+const ERROR_TEXT = "Não consegui responder agora. Tente de novo em instantes ou fale com a loja.";
 
 // Atendimento por IA: o histórico vai ao backend, que fala com o Gemini usando
 // catálogo, cupons e base de conhecimento reais. Nenhuma chave no navegador.
 export function ChatWidget() {
+  const brand = useBrand();
+  const CHIPS = brand.chat.chips;
+  const WA_LINK = whatsappLink(brand, brand.handmade ? `Olá! Vim pelo site e queria falar com o ${brand.shopNoun}.` : "Olá! Vim pelo site e queria falar com a loja.");
   const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState<Msg[]>([{ role: "assistant", content: GREETING, local: true }]);
+  const [messages, setMessages] = useState<Msg[]>([{ role: "assistant", content: brand.chat.greeting, local: true }]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const reduce = useReducedMotion();
@@ -63,7 +64,7 @@ export function ChatWidget() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label="Abrir chat do ateliê"
+        aria-label="Abrir chat da loja"
         aria-expanded={open}
         className={`fixed bottom-4 right-4 z-[70] h-14 w-14 place-items-center rounded-full bg-atelie-ink text-atelie-cream shadow-xl transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atelie-clay sm:bottom-5 sm:right-5 ${open ? "hidden" : "grid"}`}
       >
@@ -74,7 +75,7 @@ export function ChatWidget() {
         {open && (
           <motion.div
             role="dialog"
-            aria-label="Assistente do ateliê"
+            aria-label="Assistente da loja"
             initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 12 }}
@@ -82,12 +83,12 @@ export function ChatWidget() {
             className="fixed inset-0 z-[70] flex flex-col overflow-hidden bg-atelie-cream font-atelie shadow-2xl ring-1 ring-black/10 sm:inset-auto sm:bottom-24 sm:right-5 sm:h-[min(560px,calc(100dvh-7rem))] sm:w-[380px] sm:rounded-3xl"
           >
             <header className="flex items-center gap-3 border-b border-black/10 px-4 py-3">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-atelie-clay font-serif text-white">E</span>
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-atelie-clay font-serif text-white">{brand.handmade ? "E" : brand.name.charAt(0).toUpperCase()}</span>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-serif text-[16px] text-atelie-ink">{brand.name}</p>
                 <p className="flex items-center gap-1.5 text-[11px] text-atelie-ink/60">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  Assistente do ateliê · responde na hora
+                  Assistente virtual · responde na hora
                 </p>
               </div>
               <button type="button" onClick={() => setOpen(false)} aria-label="Fechar chat" className="grid h-9 w-9 place-items-center rounded-full text-atelie-ink/70 hover:bg-black/5">
@@ -111,11 +112,11 @@ export function ChatWidget() {
                       <ul className="flex w-full gap-2 overflow-x-auto pb-1">
                         {m.products.map((p) => (
                           <li key={p.slug}>
-                            <a href={`/?product=${p.slug}`} className="flex w-44 items-center gap-2 rounded-2xl bg-white p-2 ring-1 ring-black/5 hover:ring-atelie-clay/40">
+                            <a href={`/produto/${p.slug}`} className="flex w-44 items-center gap-2 rounded-2xl bg-white p-2 ring-1 ring-black/5 hover:ring-atelie-clay/40">
                               {p.image ? (
                                 <img src={p.image} alt={p.name} className="h-12 w-12 shrink-0 rounded-xl object-cover" />
                               ) : (
-                                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-atelie-sand">🧶</span>
+                                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-atelie-sand">{brand.handmade ? "🧶" : "🛍️"}</span>
                               )}
                               <span className="min-w-0">
                                 <span className="block truncate text-[12px] text-atelie-ink">{p.name}</span>
@@ -171,7 +172,7 @@ export function ChatWidget() {
                     }
                   }}
                   placeholder="Escreva sua dúvida…"
-                  aria-label="Mensagem para o ateliê"
+                  aria-label="Mensagem para a loja"
                   className="max-h-24 flex-1 resize-none rounded-2xl border border-black/10 bg-white px-3 py-2 text-[14px] text-atelie-ink outline-none focus:border-atelie-clay/50"
                 />
                 <button type="button" onClick={() => void send()} disabled={!input.trim() || loading} aria-label="Enviar mensagem" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-atelie-ink text-atelie-cream disabled:opacity-40">
