@@ -8,7 +8,8 @@ Regras que valem para qualquer caminho:
 - o saldo estornado é ACUMULADO (antes era sobrescrito);
 - só muda status/saldo depois que o Efí confirma; sem integração, recusa em vez de
   marcar "estornado" sem devolver o dinheiro;
-- cartão: o Efí cancela a cobrança inteira, então só estorno integral;
+- cartão: estorno integral ou parcial; o Efí aceita um parcial por dia, até 90 dias
+  depois do pagamento, e recusa em venda dividida com outra conta;
 - PIX: id de devolução único por estorno (derivado do saldo já estornado), então
   retentativas do MESMO estorno são idempotentes e estornos parciais não colidem.
 """
@@ -57,16 +58,18 @@ def refund_payment(payment_id, amount=None):
     if payment.method in CARD_METHODS:
         if not payment.efi_charge_id:
             raise RefundError("Pagamento sem cobrança no Efí: estorne manualmente pelo painel do Efí.", 409)
-        if already > 0 or value != Decimal(payment.amount):
-            raise RefundError("No cartão o estorno é integral (o Efí cancela a cobrança inteira).")
+        partial = value != Decimal(payment.amount)
         try:
-            resp = EfiCardService.refund_charge(payment.efi_charge_id)
+            resp = EfiCardService.refund_charge(payment.efi_charge_id, value if partial else None)
         except Exception as exc:  # noqa: BLE001
             logger.error("Estorno de cartão falhou (pagamento %s): %s", payment.pk, exc)
             raise RefundError("O Efí não confirmou o estorno do cartão. Nada foi alterado; tente de novo.", 502)
         if _efi_failed(resp):
             logger.error("Estorno de cartão recusado (pagamento %s): %s", payment.pk, str(resp)[:300])
-            raise RefundError("O Efí recusou o estorno do cartão. Nada foi alterado.", 502)
+            raise RefundError(
+                "O Efí recusou o estorno do cartão. Nada foi alterado. "
+                + ("Ele aceita um estorno parcial por dia, até 90 dias depois do pagamento." if partial
+                   else "Se a compra é recente, espere o pagamento ser confirmado e tente de novo."), 502)
 
     elif payment.method == PaymentMethod.PIX:
         if not (payment.efi_txid and EfiPixService.is_configured()):

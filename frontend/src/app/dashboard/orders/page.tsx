@@ -11,6 +11,13 @@ import { Loader2, Package, CheckCircle2, Truck, Clock, Star, Send, MessageCircle
 import { motion, AnimatePresence } from "framer-motion";
 import Image from "next/image";
 
+const RETURN_LABEL: Record<string, string> = {
+  approved: "Devolução aprovada",
+  shipped_back: "Devolução a caminho",
+  refunded: "Devolvido e reembolsado",
+  rejected: "Devolução recusada",
+};
+
 export default function OrdersPage() {
   const brand = useBrand();
   const [orders, setOrders] = useState<any[]>([]);
@@ -354,7 +361,7 @@ export default function OrdersPage() {
                                 {item.return_request ? (
                                   <div className="text-xs flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-orange-500/30 text-orange-500 bg-orange-500/10 font-medium w-full sm:w-auto">
                                     <RefreshCcw className="h-3.5 w-3.5" />
-                                    Devolução em Análise
+                                    {RETURN_LABEL[item.return_request.status] ?? "Devolução em análise"}
                                   </div>
                                 ) : (
                                   <button

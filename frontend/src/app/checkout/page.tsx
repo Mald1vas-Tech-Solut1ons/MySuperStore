@@ -34,6 +34,7 @@ function CheckoutInner() {
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState("");
   const [successOrder, setSuccessOrder] = useState<string | null>(null);
+  const [cardInReview, setCardInReview] = useState(false);
 
   const [method, setMethod] = useState<Method>("credit_card");
 
@@ -342,6 +343,7 @@ function CheckoutInner() {
         setPix({ paymentId: payment.id, copia: payment.pix_qr_code, qr: payment.pix_qr_code_base64 });
         setAwaitingPix(true);
       } else {
+        setCardInReview(payment.status !== "approved");
         setSuccessOrder(order.id);
       }
 
@@ -417,12 +419,14 @@ function CheckoutInner() {
         <Header />
         <main className="flex-grow flex flex-col items-center justify-center p-6 text-center">
           <motion.div initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }}
-            className="w-24 h-24 bg-green-500/20 text-green-500 rounded-full flex items-center justify-center mb-6">
-            <CheckCircle2 className="h-12 w-12" />
+            className={`w-24 h-24 rounded-full flex items-center justify-center mb-6 ${cardInReview ? "bg-amber-500/20 text-amber-600" : "bg-green-500/20 text-green-500"}`}>
+            {cardInReview ? <CreditCard className="h-12 w-12" /> : <CheckCircle2 className="h-12 w-12" />}
           </motion.div>
-          <h1 className="text-3xl font-display font-bold mb-4">Pagamento Confirmado!</h1>
+          <h1 className="text-3xl font-display font-bold mb-4">{cardInReview ? "Pagamento em análise" : "Pagamento Confirmado!"}</h1>
           <p className="text-muted-foreground max-w-md mx-auto mb-6">
-            Recebemos seu pagamento e seu pedido já está sendo preparado.
+            {cardInReview
+              ? "A operadora do seu cartão está conferindo a compra. Seu pedido está reservado, e avisamos por e-mail assim que o pagamento for aprovado. Não precisa pagar de novo."
+              : "Recebemos seu pagamento e seu pedido já está sendo preparado."}
           </p>
           <Link href="/dashboard/orders"
             className="px-8 py-4 rounded-xl bg-primary text-primary-foreground font-bold hover:bg-primary/95 transition-all shadow-[0_0_20px_rgba(var(--primary),0.3)]">

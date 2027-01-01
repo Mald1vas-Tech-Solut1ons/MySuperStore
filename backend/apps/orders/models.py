@@ -98,6 +98,9 @@ class SubOrder(models.Model):
     commission = models.DecimalField(max_digits=10, decimal_places=2)
     # Valor que o vendedor recebe = (subtotal - commission) + shipping
     seller_amount = models.DecimalField(max_digits=10, decimal_places=2)
+    # Parte de `subtotal` e de `commission` desfeita por devolução de item. A venda guarda o valor original.
+    refunded_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0, db_default=0)
+    refunded_commission = models.DecimalField(max_digits=10, decimal_places=2, default=0, db_default=0)
     status = models.CharField(max_length=20, choices=OrderStatus.choices, default=OrderStatus.PENDING)
     tracking_code = models.CharField(max_length=300, blank=True, help_text="Código ou link de rastreio")
     carrier_name = models.CharField(max_length=50, blank=True, help_text="Ex: Correios, Jadlog, Lalamove")

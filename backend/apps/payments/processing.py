@@ -12,7 +12,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from apps.orders.models import Order, OrderStatus
-from .models import CommissionEntry, Payment, PaymentStatus, Payout, PayoutStatus
+from .models import CommissionEntry, Payment, PaymentMethod, PaymentStatus, Payout, PayoutStatus
 
 logger = logging.getLogger(__name__)
 
@@ -252,6 +252,45 @@ def reserve_stock(order: Order) -> bool:
     except _OutOfStock:
         return False
     return True
+
+
+CARD_METHODS = (PaymentMethod.CREDIT_CARD, PaymentMethod.DEBIT_CARD)
+
+
+def sync_card_payment(payment: Payment) -> str:
+    """
+    Confere no Efí um cartão que ficou em análise. Aprovado confirma o pedido; recusado
+    marca o pagamento, e o prazo normal do pedido volta a valer. Retorna o status atual.
+    """
+    from .services import EfiCardService
+
+    waiting = (PaymentStatus.PENDING, PaymentStatus.IN_PROCESS)
+    if payment.method not in CARD_METHODS or payment.status not in waiting or not payment.efi_charge_id:
+        return payment.status
+    charge_id = payment.efi_charge_id
+    found = EfiCardService.charge_status(charge_id)
+    if found in EfiCardService.PAID:
+        raw = {"provider": "efi", "charge_id": charge_id, "status": found}
+        if process_successful_payment(payment.order, raw_response=raw, charge_id=charge_id):
+            dispatch_post_payment_tasks(payment.order)
+    elif found in EfiCardService.REFUSED:
+        Payment.objects.filter(pk=payment.pk, status__in=waiting, efi_charge_id=charge_id).update(
+            status=PaymentStatus.REJECTED, updated_at=timezone.now()
+        )
+    payment.refresh_from_db()
+    return payment.status
+
+
+def sync_card_payments() -> None:
+    """Confere todos os cartões em análise. Um erro num pedido não para os outros."""
+    for payment in Payment.objects.filter(
+        method__in=CARD_METHODS, status__in=(PaymentStatus.PENDING, PaymentStatus.IN_PROCESS),
+        order__status=OrderStatus.PENDING,
+    ).exclude(efi_charge_id="").select_related("order"):
+        try:
+            sync_card_payment(payment)
+        except Exception:  # noqa: BLE001
+            logger.exception("Falha ao conferir o cartão do pedido %s", payment.order.order_number)
 
 
 @transaction.atomic

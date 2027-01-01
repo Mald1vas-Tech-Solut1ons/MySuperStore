@@ -718,7 +718,9 @@ class SellerAnalyticsView(APIView):
         # 1. KPIs
         valid_statuses = [OrderStatus.CONFIRMED, OrderStatus.PROCESSING, OrderStatus.SHIPPED, OrderStatus.DELIVERED]
         sub_orders = SubOrder.objects.filter(seller=seller, status__in=valid_statuses)
-        total_revenue = sub_orders.aggregate(total=Sum("seller_amount"))["total"] or 0
+        # Mesma conta do financeiro: item devolvido sai do líquido.
+        from apps.stores.reports import NET
+        total_revenue = sub_orders.aggregate(total=Sum(NET))["total"] or 0
         total_orders = sub_orders.count()
         avg_ticket = (total_revenue / total_orders) if total_orders > 0 else 0
         
@@ -734,11 +736,12 @@ class SellerAnalyticsView(APIView):
         sales_over_time = sub_orders.filter(created_at__gte=thirty_days_ago) \
             .annotate(date=TruncDate("created_at")) \
             .values("date") \
-            .annotate(revenue=Sum("seller_amount"), orders=Count("id")) \
+            .annotate(revenue=Sum(NET), orders=Count("id")) \
             .order_by("date")
             
         # 3. Top Products
         top_items = OrderItem.objects.filter(sub_order__seller=seller, sub_order__status__in=valid_statuses) \
+            .exclude(return_request__status="refunded") \
             .values("product_name") \
             .annotate(revenue=Sum("total"), quantity=Sum("quantity")) \
             .order_by("-revenue")[:5]

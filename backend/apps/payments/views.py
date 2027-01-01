@@ -18,6 +18,7 @@ from .processing import (
     dispatch_post_payment_tasks,
     process_successful_payment,
     restore_stock,
+    sync_card_payment,
 )
 from .serializers import ProcessPaymentSerializer, PaymentSerializer, RefundSerializer
 from .services import EfiCardService, EfiPixService, PixService
@@ -45,6 +46,13 @@ class PaymentViewSet(viewsets.ModelViewSet):
             return Response({"detail": "Pagamento não encontrado."}, status=status.HTTP_404_NOT_FOUND)
         return Response(self.get_serializer(payment).data)
 
+_CARD_STATE = {
+    PaymentStatus.APPROVED: "O pagamento deste pedido acabou de ser aprovado. Atualize a página.",
+    PaymentStatus.PENDING: "Seu cartão ainda está em análise. Aguarde alguns minutos.",
+    PaymentStatus.IN_PROCESS: "Seu cartão ainda está em análise. Aguarde alguns minutos.",
+}
+
+
 @api_view(["POST"])
 @permission_classes([permissions.IsAuthenticated])
 def process_payment_view(request):
@@ -59,6 +67,11 @@ def process_payment_view(request):
     method = serializer.validated_data["payment_method"]
 
     is_card = method in (PaymentMethod.CREDIT_CARD, PaymentMethod.DEBIT_CARD)
+    # Cartão em análise ainda pode ser aprovado: outra cobrança agora seria cobrar duas vezes.
+    previous = Payment.objects.filter(order=order).first()
+    if previous and previous.method != PaymentMethod.PIX and previous.efi_charge_id and sync_card_payment(previous) != PaymentStatus.REJECTED:
+        return Response({"detail": _CARD_STATE.get(previous.status, "Este pedido já tem um pagamento em andamento.")},
+                        status=status.HTTP_409_CONFLICT)
     with transaction.atomic():
         # Trava o pedido: dois cliques em "pagar" não podem virar duas cobranças no cartão.
         order = Order.objects.select_for_update().get(pk=order.pk)
@@ -73,6 +86,7 @@ def process_payment_view(request):
             return Response({"detail": "Seu pagamento já está sendo processado. Aguarde um instante."},
                             status=status.HTTP_409_CONFLICT)
         payment.method = method
+        payment.efi_charge_id = ""  # a cobrança anterior, se houve, foi recusada
         payment.amount = order.total
         payment.status = PaymentStatus.IN_PROCESS if is_card else PaymentStatus.PENDING
         payment.save()
@@ -122,20 +136,21 @@ def process_payment_view(request):
             payment.efi_charge_id = response.get("charge_id")
             payment.raw_response = response.get("raw_response")
             
-            # API One-Step retorna o status da cobrança. Status do Efí Cobranças que
-            # significam pagamento efetivado no cartão: "approved" (autorizado),
-            # "paid"/"settled" (liquidado). Normalizamos para minúsculas.
             charge_status = (response.get("status") or "").lower()
-            PAID_STATUSES = {"approved", "paid", "settled"}
-            if charge_status in PAID_STATUSES:
+            if charge_status in EfiCardService.PAID:
                 processed = process_successful_payment(
                     order, raw_response=response.get("raw_response"), charge_id=response.get("charge_id")
                 )
                 if processed:
                     dispatch_post_payment_tasks(order)
                 payment.refresh_from_db()
+            elif charge_status in EfiCardService.REFUSED:
+                payment.status = PaymentStatus.REJECTED
+                payment.save()
+                return Response({"detail": "O cartão foi recusado. Confira os dados ou pague de outra forma."},
+                                status=status.HTTP_400_BAD_REQUEST)
             else:
-                # "new"/"waiting"/"unpaid"/"identified": aguarda confirmação (notificação Efí).
+                # Em análise: sync_card_payments confere a cada 5 minutos.
                 payment.status = PaymentStatus.PENDING
                 payment.save()
 
@@ -275,17 +290,23 @@ def cancel_payment_view(request, pk):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    # Cartão em análise: primeiro desiste da cobrança. Cancelar só aqui deixaria o
+    # cliente sem o pedido e com a compra na fatura.
+    state = sync_card_payment(payment)
+    if state == PaymentStatus.APPROVED:
+        return Response({"detail": _CARD_STATE[state]}, status=status.HTTP_409_CONFLICT)
+    if state == PaymentStatus.IN_PROCESS and payment.updated_at > timezone.now() - timedelta(minutes=3):
+        return Response({"detail": "Seu pagamento está sendo processado. Aguarde um instante."},
+                        status=status.HTTP_409_CONFLICT)
+    if (payment.efi_charge_id and payment.method != PaymentMethod.PIX and state != PaymentStatus.REJECTED
+            and not EfiCardService.cancel_charge(payment.efi_charge_id)):
+        return Response({"detail": "O cartão está em análise e a cobrança ainda não pode ser cancelada. "
+                                   "Tente de novo em alguns minutos."}, status=status.HTTP_409_CONFLICT)
+
     if not cancel_unpaid_order(order):
         return Response({"detail": "Este pedido acabou de mudar de status. Atualize a página."},
                         status=status.HTTP_409_CONFLICT)
     order.refresh_from_db()
-    # Cartão autorizado mas não liquidado: tenta cancelar a cobrança também no Efí.
-    if payment.efi_charge_id and payment.method != PaymentMethod.PIX:
-        try:
-            EfiCardService.refund_charge(payment.efi_charge_id)
-        except Exception as e:
-            logger.warning("Não foi possível cancelar cobrança Efí %s: %s", payment.efi_charge_id, e)
-
     return Response({"detail": "Pedido cancelado e estoque restaurado.",
                      "order_status": order.status})
 

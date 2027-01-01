@@ -275,3 +275,175 @@ class PaymentLifecycleTest(StoreTestCase):
         self.add(self.c, self.item)
         type(self.seller).objects.update(status="suspended")
         self.assertEqual(self.c.post("/api/v1/orders/", ADDRESS, format="json").status_code, 400)
+
+
+CARD = "apps.payments.services.EfiCardService"
+
+
+class CardInReviewTest(StoreTestCase):
+    """Cartão que o Efí deixou em análise se resolve sozinho."""
+
+    def setUp(self):
+        super().setUp()
+        _, self.seller = self.shop("loja")
+        self.item = self.variant(self.seller, "p", "10", stock=1)
+        self.c = self.client_for(self.user("cliente"))
+        self.sale = self.order(self.c, self.item)
+
+    def pay_card(self, status, method="credit_card"):
+        body = {"order_id": str(self.sale.id), "payment_method": method, "payment_token": "t",
+                "customer": {"name": "x"}, "billing_address": {"city": "x"}}
+        answer = {"success": True, "charge_id": "77", "status": status, "raw_response": {"code": 200}}
+        with patch(f"{CARD}.create_card_charge", return_value=answer) as self.charge:
+            return self.c.post("/api/v1/payments/process/", body, format="json")
+
+    def check(self, status, hours=0):
+        Order.objects.update(created_at=timezone.now() - timedelta(hours=hours))
+        with patch(f"{CARD}.charge_status", return_value=status):
+            expire_pending_pix_orders()
+        return self.state()
+
+    def state(self):
+        self.sale.refresh_from_db()
+        self.item.refresh_from_db()
+        return self.sale.status, Payment.objects.get().status, self.item.stock
+
+    def test_aprovado_depois_confirma_o_pedido(self):
+        self.assertEqual(self.pay_card("waiting").data["status"], "pending")
+        self.assertEqual(self.check("waiting", hours=2), ("pending", "pending", 0))
+        self.assertEqual(self.check("", hours=2), ("pending", "pending", 0))  # Efí fora do ar
+        self.assertEqual(self.check("approved"), ("confirmed", "approved", 0))
+        self.assertEqual(Payout.objects.count(), 1)
+
+    def test_recusado_depois_libera_nova_tentativa_e_no_prazo_devolve_o_estoque(self):
+        self.pay_card("waiting")
+        self.assertEqual(self.check("unpaid"), ("pending", "rejected", 0))
+        self.assertEqual(self.check("unpaid", hours=2), ("cancelled", "cancelled", 1))
+
+    def test_recusado_na_hora_avisa_o_cliente(self):
+        self.assertEqual(self.pay_card("unpaid").status_code, 400)
+        self.assertEqual(self.state(), ("pending", "rejected", 0))
+        self.assertEqual(self.pay_card("approved").status_code, 201)
+        self.assertEqual(self.state(), ("confirmed", "approved", 0))
+
+    def test_nao_cobra_de_novo_enquanto_analisa(self):
+        self.pay_card("waiting")
+        for method in ("credit_card", "pix"):
+            with patch(f"{CARD}.charge_status", return_value="waiting"):
+                self.assertEqual(self.pay_card("approved", method).status_code, 409)
+            self.charge.assert_not_called()
+
+    def test_cancelar_desiste_da_cobranca_antes(self):
+        self.pay_card("waiting")
+        url = f"/api/v1/payments/{Payment.objects.get().id}/cancel/"
+        with patch(f"{CARD}.charge_status", return_value="waiting"), patch(f"{CARD}.cancel_charge") as cancel:
+            cancel.return_value = False
+            self.assertEqual(self.c.post(url).status_code, 409)
+            self.assertEqual(self.state(), ("pending", "pending", 0))
+            cancel.return_value = True
+            self.assertEqual(self.c.post(url).status_code, 200)
+        self.assertEqual(self.state(), ("cancelled", "cancelled", 1))
+
+    def test_erro_do_efi_vira_resposta_vazia(self):
+        from apps.payments.services import EfiCardService
+        for answer in ("{'code': 500}", {"code": 404}, None, {"data": {"status": "PAID"}}):
+            with patch(f"{CARD}._client") as client:
+                client.return_value.detail_charge.return_value = answer
+                self.assertEqual(EfiCardService.charge_status("1"), "paid" if isinstance(answer, dict) and "data" in answer else "")
+
+
+class ItemReturnTest(StoreTestCase):
+    """Devolver um item estorna só a parte dele."""
+
+    def setUp(self):
+        super().setUp()
+        self.owner, self.seller = self.shop("loja", commission_rate=Decimal("0.10"))
+        self.a = self.variant(self.seller, "a", "100")
+        self.b = self.variant(self.seller, "b", "50")
+        coupon("DEZ", discount_percentage=Decimal("10"))
+        self.buyer = self.client_for(self.user("cliente"))
+        self.sale = self.order(self.buyer, self.a, self.b, coupon_code="DEZ")  # paga 135
+        self.payment = self.pay(self.sale)
+        self.sub = self.sale.sub_orders.get()
+        self.sale.sub_orders.update(status="delivered")
+        self.c = self.client_for(self.owner)
+
+    def ask(self, name):
+        item = self.sub.items.get(product_name=name)
+        created = self.buyer.post(
+            "/api/v1/orders/returns/", {"order_item_id": str(item.id), "reason": "remorse"}, format="json"
+        )
+        return f"/api/v1/orders/returns/{created.data['id']}/update_status/"
+
+    def give_back(self, url, answer=None, status="refunded"):
+        with patch("apps.payments.services.EfiPixService.is_configured", return_value=True), \
+                patch("apps.payments.services.EfiPixService.refund_pix", return_value=answer or {"id": "1"}) as self.pix, \
+                patch(f"{CARD}._client") as client:
+            self.card = client.return_value
+            self.card.refund_card.return_value = answer or {"code": 200, "data": "Reembolso em processamento"}
+            self.card.detail_charge.return_value = {"data": {"status": "paid"}}
+            return self.c.patch(url, {"status": status}, format="json")
+
+    def state(self):
+        for obj in (self.sub, self.sale, self.payment, self.a, self.b):
+            obj.refresh_from_db()
+        return self.sub.status, self.sale.status, self.payment.status, self.payment.refunded_amount
+
+    def finance(self):
+        return self.c.get("/api/v1/sellers/me/finance/").data
+
+    def test_um_item_volta_e_o_resto_continua_valendo(self):
+        url = self.ask("a")
+        listed = self.c.get("/api/v1/orders/returns/").data
+        row = (listed["results"] if "results" in listed else listed)[0]
+        self.assertEqual((row["product_name"], row["refund_value"]), ("a", "90.00"))
+        self.assertEqual(self.give_back(url).status_code, 200)
+        self.assertEqual(self.pix.call_args.args[1], Decimal("90.00"))  # com o cupom, não os 100 da etiqueta
+        self.assertEqual(self.state(), ("delivered", "confirmed", "approved", Decimal("90.00")))
+        self.assertEqual((self.a.stock, self.b.stock), (10, 9))
+        self.assertEqual(Payout.objects.get().amount, Decimal("40.50"))
+        self.assertEqual(self.sub.commission_entry.amount, Decimal("4.50"))
+        data = self.finance()
+        self.assertEqual(
+            (data["orders"], data["products"], data["commission"], data["net"], data["to_receive"], data["refunded"]),
+            (1, Decimal("45.00"), Decimal("4.50"), Decimal("40.50"), Decimal("40.50"),
+             {"value": Decimal("90.00"), "orders": 1}),
+        )
+        self.assertEqual([p["product_name"] for p in data["by_product"]], ["b"])
+        self.assertEqual(self.c.get("/api/v1/sellers/me/analytics/").data["kpis"]["total_revenue"], Decimal("40.50"))
+
+    def test_todos_os_itens_devolvidos_fecham_a_venda(self):
+        for name in ("a", "b"):
+            self.assertEqual(self.give_back(self.ask(name)).status_code, 200)
+        self.assertEqual(self.state(), ("refunded", "refunded", "refunded", Decimal("135.00")))
+        self.assertEqual((self.a.stock, self.b.stock), (10, 10))
+        self.assertEqual(self.finance()["refunded"], {"value": Decimal("135.00"), "orders": 1})
+
+    def test_devolucao_estornada_nao_reabre(self):
+        url = self.ask("a")
+        self.give_back(url)
+        for status in ("approved", "refunded"):
+            self.assertEqual(self.give_back(url, status=status).status_code, 400)
+        self.assertEqual(self.state()[3], Decimal("90.00"))
+
+    def test_estorno_recusado_nao_muda_nada(self):
+        url = self.ask("a")
+        self.assertEqual(self.give_back(url, answer={"nome": "erro"}).status_code, 502)
+        self.assertEqual(self.state(), ("delivered", "confirmed", "approved", Decimal("0.00")))
+        self.assertEqual((self.a.stock, self.sub.refunded_amount, Payout.objects.get().amount), (9, 0, Decimal("121.50")))
+        self.assertEqual(self.give_back(url).status_code, 200)
+
+    def test_cartao_estorna_so_o_item_em_centavos(self):
+        Payment.objects.update(method="credit_card", efi_charge_id="77")
+        self.assertEqual(self.give_back(self.ask("a")).status_code, 200)
+        self.card.refund_card.assert_called_once_with(params={"id": "77"}, body={"amount": 9000})
+        self.card.cancel_charge.assert_not_called()
+
+    def test_estorno_total_depois_de_devolver_um_item(self):
+        self.give_back(self.ask("a"))
+        with patch("apps.payments.services.EfiPixService.is_configured", return_value=True), \
+                patch("apps.payments.services.EfiPixService.refund_pix", return_value={"id": "1"}) as pix:
+            self.assertEqual(self.c.post(f"/api/v1/payments/{self.payment.id}/refund/", {}, format="json").status_code, 200)
+        self.assertEqual(pix.call_args.args[1], Decimal("45.00"))
+        self.assertEqual(self.state()[:3], ("refunded", "refunded", "refunded"))
+        self.assertEqual((self.a.stock, self.b.stock), (10, 10))
