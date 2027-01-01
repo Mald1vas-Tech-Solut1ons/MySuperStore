@@ -141,15 +141,40 @@ class EfiCardService:
             logger.error(f"Erro ao processar cartão Efí: {e}")
             return {"success": False, "error": str(e)}
 
+    # https://dev.efipay.com.br/en/docs/api-cobrancas/status/
+    PAID = {"approved", "paid", "settled"}
+    REFUSED = {"unpaid", "canceled", "refunded", "expired"}
+
+    @classmethod
+    def charge_status(cls, charge_id) -> str:
+        """Situação da cobrança no Efí, em minúsculas. Vazio quando não deu para saber."""
+        try:
+            response = cls._client().detail_charge(params={"id": charge_id})
+            return str(response["data"]["status"]).lower()
+        except Exception as exc:  # noqa: BLE001  (o SDK também devolve o erro como texto)
+            logger.warning("Falha ao consultar a cobrança de cartão %s: %s", charge_id, exc)
+            return ""
+
+    @classmethod
+    def cancel_charge(cls, charge_id) -> bool:
+        """Desiste de uma cobrança ainda não paga."""
+        try:
+            response = cls._client().cancel_charge(params={"id": charge_id})
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Falha ao cancelar a cobrança de cartão %s: %s", charge_id, exc)
+            return False
+        return isinstance(response, dict) and response.get("code") == 200
+
     @classmethod
     def refund_charge(cls, charge_id, amount=None):
-        """Estorna uma cobrança de cartão no Efí."""
+        """Estorna uma cobrança paga no cartão. Sem `amount`, o Efí devolve o valor inteiro."""
         efi = cls._client()
-        try:
+        if amount is not None:
+            return efi.refund_card(params={"id": charge_id}, body={"amount": _cents(amount)})
+        if cls.charge_status(charge_id) == "approved":
+            # Autorizada pela operadora, mas ainda não cobrada: o estorno só vale para paga.
             return efi.cancel_charge(params={"id": charge_id})
-        except Exception as e:
-            logger.error(f"Erro ao estornar cartão Efí: {e}")
-            raise e
+        return efi.refund_card(params={"id": charge_id})
 
 
 def _pix_label(order):

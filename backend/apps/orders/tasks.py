@@ -69,14 +69,17 @@ def expire_pending_pix_orders():
     # abandonou antes de escolher como pagar ou teve o cartão recusado: sem isto o
     # estoque ficava preso para sempre.
     from apps.payments.processing import (
-        cancel_unpaid_order, dispatch_post_payment_tasks, process_successful_payment,
+        cancel_unpaid_order, dispatch_post_payment_tasks, process_successful_payment, sync_card_payments,
     )
     from apps.payments.services import EfiPixService
+
+    # Cartão em análise: o Efí não avisa, então a resposta é buscada a cada rodada.
+    sync_card_payments()
 
     for order in Order.objects.filter(status=OrderStatus.PENDING, created_at__lte=sixty_mins_ago):
         payment = Payment.objects.filter(order=order).first()
         if payment and payment.method != "pix" and payment.status in (PaymentStatus.PENDING, PaymentStatus.IN_PROCESS):
-            continue  # cartão em análise no Efí: ainda pode ser aprovado
+            continue  # cartão ainda em análise no Efí: pode ser aprovado
         if payment and payment.efi_txid and EfiPixService.is_configured() and EfiPixService.is_paid(payment.efi_txid):
             # O aviso do Efí não chegou, mas o cliente pagou: confirma em vez de cancelar.
             if process_successful_payment(order, raw_response={"provider": "efi", "txid": payment.efi_txid}):

@@ -121,6 +121,9 @@ export default function SellerOrderDetailPage({ params }: { params: Promise<{ id
                     <div>
                       <p className="font-bold text-foreground">{item.product_name}</p>
                       <p className="text-sm text-muted-foreground">SKU: {item.variant_sku}</p>
+                      {item.return_request?.status === "refunded" && (
+                        <p className="mt-1 text-xs font-semibold text-red-500">Devolvido e estornado</p>
+                      )}
                       {item.variant_attributes && Object.entries(item.variant_attributes).length > 0 && (
                         <p className="text-xs text-muted-foreground mt-1">
                           {Object.entries(item.variant_attributes).map(([k, v]) => `${k}: ${v}`).join(", ")}
@@ -249,9 +252,21 @@ export default function SellerOrderDetailPage({ params }: { params: Promise<{ id
                   <span>Comissão Plataforma</span>
                   <span>- R$ {Number(order.commission).toFixed(2)}</span>
                 </div>
+                {Number(order.refunded_amount) > 0 && (
+                  <>
+                    <div className="flex justify-between text-sm text-red-400">
+                      <span>Itens devolvidos</span>
+                      <span>- R$ {Number(order.refunded_amount).toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">Comissão devolvida</span>
+                      <span>R$ {Number(order.refunded_commission).toFixed(2)}</span>
+                    </div>
+                  </>
+                )}
                 <div className="pt-3 border-t border-border/50 flex justify-between">
                   <span className="font-bold text-muted-foreground">Líquido a Receber</span>
-                  <span className="font-bold text-primary text-xl">R$ {Number(order.seller_amount).toFixed(2)}</span>
+                  <span className="font-bold text-primary text-xl">R$ {(Number(order.seller_amount) - Number(order.refunded_amount || 0) + Number(order.refunded_commission || 0)).toFixed(2)}</span>
                 </div>
               </div>
             </div>

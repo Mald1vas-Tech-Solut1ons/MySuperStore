@@ -667,12 +667,31 @@ class Sprint4RobustezTest(TestCase):
         pay.refresh_from_db()
         self.assertEqual((pay.refunded_amount, pay.status), (Decimal("0"), PaymentStatus.APPROVED))
 
-    def test_cartao_recusa_estorno_parcial(self):
+    @mock.patch("apps.payments.services.EfiCardService._client")
+    def test_estorno_no_cartao(self, client):
+        """Parcial vai em centavos; integral vai sem valor; recusa do Efí não muda nada."""
         from apps.payments.refunds import RefundError, refund_payment
+        efi = client.return_value
         pay = Payment.objects.create(order=self.order, method=PaymentMethod.CREDIT_CARD, amount=Decimal("100.00"),
                                      status=PaymentStatus.APPROVED, efi_charge_id="123")
+        efi.refund_card.return_value = {"code": 400, "error": "validation_error"}
         with self.assertRaises(RefundError):
             refund_payment(pay.pk, Decimal("30"))
+        pay.refresh_from_db()
+        self.assertEqual((pay.refunded_amount, pay.status), (Decimal("0"), PaymentStatus.APPROVED))
+
+        efi.refund_card.return_value = {"code": 200, "data": "Reembolso em processamento"}
+        refund_payment(pay.pk, Decimal("30"))
+        efi.refund_card.assert_called_with(params={"id": "123"}, body={"amount": 3000})
+        self.assertEqual(refund_payment(pay.pk)[0].status, PaymentStatus.REFUNDED)
+        efi.refund_card.assert_called_with(params={"id": "123"}, body={"amount": 7000})
+
+        for status, called in (("paid", efi.refund_card), ("approved", efi.cancel_charge)):
+            Payment.objects.filter(pk=pay.pk).update(status=PaymentStatus.APPROVED, refunded_amount=0)
+            efi.detail_charge.return_value = {"data": {"status": status}}
+            efi.cancel_charge.return_value = {"code": 200}
+            refund_payment(pay.pk)
+            called.assert_called_with(params={"id": "123"})
 
     def test_cliente_nao_se_autoestorna(self):
         from rest_framework.test import APIClient

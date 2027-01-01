@@ -122,6 +122,7 @@ export interface OrderItem {
   quantity: number;
   unit_price: string;
   total: string;
+  return_request?: { status: "requested" | "approved" | "shipped_back" | "refunded" | "rejected" } | null;
 }
 
 export interface SubOrder {
@@ -131,6 +132,9 @@ export interface SubOrder {
   subtotal: string;
   commission: string;
   seller_amount: string;
+  // Parte do subtotal e da comissão desfeita por devolução de item.
+  refunded_amount: string;
+  refunded_commission: string;
   status: OrderStatus;
   tracking_code: string;
   carrier_name?: string;

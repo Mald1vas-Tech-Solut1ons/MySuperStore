@@ -274,8 +274,8 @@ function SellerDashboard() {
       await returnsApi.updateStatus(returnId, newStatus);
       toast("Status da devolução atualizado com sucesso!", "success");
       fetchReturns();
-    } catch (err) {
-      toast("Erro ao atualizar status da devolução.", "error");
+    } catch (err: any) {
+      toast(err?.response?.data?.error || "Erro ao atualizar status da devolução.", "error");
     }
   };
 
@@ -1552,6 +1552,9 @@ function SellerDashboard() {
                         </span>
                         <span className="text-sm text-neutral-400 font-medium">Motivo: {ret.reason}</span>
                       </div>
+                      <p className="text-sm font-semibold text-white">
+                        {ret.quantity}x {ret.product_name} <span className="font-normal text-neutral-400">do pedido {ret.order_number}</span>
+                      </p>
                       <p className="text-sm text-neutral-200 mt-3"><strong>Nota do Cliente:</strong> {ret.customer_notes || "Nenhuma nota."}</p>
                     </div>
                     
@@ -1577,7 +1580,7 @@ function SellerDashboard() {
                           onClick={() => handleUpdateReturnStatus(ret.id, "refunded")}
                           className="flex-1 lg:flex-none px-6 py-2.5 bg-green-500 hover:bg-green-600 text-white font-bold rounded-xl transition-all shadow-[0_0_15px_rgba(34,197,94,0.3)]"
                         >
-                          Confirmar Recebimento e Reembolsar
+                          Confirmar recebimento e reembolsar{ret.refund_value ? ` R$ ${Number(ret.refund_value).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}` : ""}
                         </button>
                       )}
                     </div>

@@ -5,13 +5,30 @@ from rest_framework import serializers
 from apps.carts.models import Cart
 from apps.catalog.models import ProductVariant
 from apps.stores.tenancy import client_ip, current_store, store_settings
-from .models import Order, OrderItem, OrderStatus, SubOrder, ReturnRequest
+from .models import Order, OrderItem, OrderStatus, ReturnStatus, SubOrder, ReturnRequest
 from .pricing import coupon_discount, coupon_problem, find_coupon
 
 class ReturnRequestSerializer(serializers.ModelSerializer):
     class Meta:
         model = ReturnRequest
         fields = ["id", "reason", "status", "customer_notes", "seller_notes", "created_at", "updated_at"]
+
+class ReturnPanelSerializer(ReturnRequestSerializer):
+    """Devolução na lista: qual item, de qual pedido e quanto volta para o cliente."""
+    product_name = serializers.CharField(source="order_item.product_name", read_only=True)
+    quantity = serializers.IntegerField(source="order_item.quantity", read_only=True)
+    order_number = serializers.CharField(source="order_item.sub_order.order.order_number", read_only=True)
+    refund_value = serializers.SerializerMethodField()
+
+    class Meta(ReturnRequestSerializer.Meta):
+        fields = [*ReturnRequestSerializer.Meta.fields, "product_name", "quantity", "order_number", "refund_value"]
+
+    def get_refund_value(self, obj):
+        from .returns import item_refund
+        if obj.status in (ReturnStatus.REFUNDED, ReturnStatus.REJECTED):
+            return None
+        return str(item_refund(obj.order_item, obj.order_item.sub_order)[0])
+
 
 class OrderItemSerializer(serializers.ModelSerializer):
     return_request = ReturnRequestSerializer(read_only=True)
@@ -45,6 +62,8 @@ class SubOrderSerializer(serializers.ModelSerializer):
             "shipping",
             "commission",
             "seller_amount",
+            "refunded_amount",
+            "refunded_commission",
             "status",
             "tracking_code",
             "carrier_name",

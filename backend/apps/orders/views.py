@@ -1,3 +1,4 @@
+from django.db import transaction
 from rest_framework import mixins, permissions, status, viewsets
 from core.permissions import IsPlatformAdmin
 from rest_framework.decorators import action
@@ -146,14 +147,14 @@ class ReturnRequestViewSet(mixins.CreateModelMixin, viewsets.ReadOnlyModelViewSe
         seller, role = get_store_access(user)
         if seller is not None and role in MANAGE_ROLES:
             # Lojista (dona ou gerente) vê os pedidos de devolução das vendas da loja
-            return ReturnRequest.objects.filter(order_item__sub_order__seller=seller).order_by("-created_at")
+            return ReturnRequest.objects.select_related("order_item__sub_order__order").filter(order_item__sub_order__seller=seller).order_by("-created_at")
         else:
             # Cliente vê as próprias devoluções
-            return ReturnRequest.objects.filter(order_item__sub_order__order__user=user).order_by("-created_at")
+            return ReturnRequest.objects.select_related("order_item__sub_order__order").filter(order_item__sub_order__order__user=user).order_by("-created_at")
             
     def get_serializer_class(self):
-        from .serializers import ReturnRequestSerializer
-        return ReturnRequestSerializer
+        from .serializers import ReturnPanelSerializer
+        return ReturnPanelSerializer
 
     def create(self, request, *args, **kwargs):
         """Cliente solicita devolução"""
@@ -204,57 +205,25 @@ class ReturnRequestViewSet(mixins.CreateModelMixin, viewsets.ReadOnlyModelViewSe
         if new_status and new_status not in valid_statuses:
             return Response({"error": "Status inválido."}, status=400)
             
-        if new_status:
-            rr.status = new_status
-
-            # Estorno do item: devolve o valor ao cliente (Efí) e o estoque ao vendedor
-            if new_status == "refunded":
-                # Uma devolução só é estornada uma vez (antes, reenviar o status estornava de novo).
-                if ReturnRequest.objects.filter(pk=rr.pk, status="refunded").exists():
-                    return Response({"error": "Esta devolução já foi estornada."}, status=400)
-                self._process_item_refund(rr.order_item)
-
-        if seller_notes is not None:
-            rr.seller_notes = seller_notes
-
-        rr.save()
+        from .returns import ReturnError, refund_item
+        with transaction.atomic():
+            # Travada até o fim: dois cliques não estornam a mesma peça duas vezes.
+            rr = ReturnRequest.objects.select_for_update().get(pk=rr.pk)
+            if new_status and rr.status == ReturnStatus.REFUNDED:
+                return Response({"error": "Esta devolução já foi estornada."}, status=400)
+            if seller_notes is not None:
+                rr.seller_notes = seller_notes
+            if new_status:
+                rr.status = new_status
+            rr.save()
+            if new_status == ReturnStatus.REFUNDED:
+                try:
+                    refund_item(rr)
+                except ReturnError as exc:
+                    transaction.set_rollback(True)
+                    return Response({"error": exc.message, "detail": exc.message}, status=exc.status_code)
         return Response(self.get_serializer(rr).data)
 
-    def _process_item_refund(self, order_item):
-        """Estorno referente a um único item devolvido.
-
-        O valor é estornado ao cliente no provedor (cartão) e o estoque devolvido
-        ao vendedor. Para evitar over-refund, só acionamos o provedor quando o
-        estorno acumulado atinge o total do pedido (estorno integral); estornos
-        parciais por item são registrados localmente até fechar o valor cheio.
-        """
-        from django.db import transaction
-        from rest_framework.exceptions import ValidationError
-        from apps.catalog.models import ProductVariant
-        from apps.payments.models import Payment
-        from apps.payments.refunds import RefundError, refund_payment
-
-        sub_order = order_item.sub_order
-        order = sub_order.order
-        payment = Payment.objects.filter(order=order).first()
-
-        with transaction.atomic():
-            if payment:
-                # Mesmas regras do estorno do pagamento: trava, teto, Efí confirma antes.
-                try:
-                    refund_payment(payment.pk, order_item.total)
-                except RefundError as exc:
-                    raise ValidationError({"detail": exc.message})
-
-            # Devolve o item ao estoque do vendedor
-            if order_item.variant_id:
-                variant = ProductVariant.objects.select_for_update().get(id=order_item.variant_id)
-                variant.stock += order_item.quantity
-                variant.save(update_fields=["stock"])
-
-            # Marca o sub-pedido como reembolsado
-            sub_order.status = "refunded"
-            sub_order.save(update_fields=["status", "updated_at"])
 
 class ExpirePendingPixCronView(viewsets.GenericViewSet):
     """
