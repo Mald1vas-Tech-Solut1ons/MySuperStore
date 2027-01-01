@@ -49,7 +49,12 @@ sudo docker tag "mysuperstore-backend:$RELEASE" mysuperstore-backend:latest
 sudo -E docker compose up -d $DEP_SVCS
 for svc in $DEP_SVCS; do wait_healthy "$svc"; done
 echo "==> Migrations"
-sudo -E docker compose run --rm -T --no-deps "$API_SVC" python manage.py migrate --noinput </dev/null
+# Num pico de acessos o banco pode recusar a conexão por instantes (limite por role).
+for try in 1 2 3; do
+  sudo -E docker compose run --rm -T --no-deps "$API_SVC" python manage.py migrate --noinput </dev/null && break
+  [ "$try" -lt 3 ] || { echo "Migrations falharam" >&2; exit 1; }
+  echo "Migrations: nova tentativa em 20s"; sleep 20
+done
 echo "==> Broker do Celery"
 # Falha aqui aborta o deploy ANTES de recriar o worker: a stack antiga segue no ar
 # e um worker incompatível (ex.: kombu x redis) não entra em loop na VM.
