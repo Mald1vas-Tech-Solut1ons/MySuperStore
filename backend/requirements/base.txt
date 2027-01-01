@@ -4,7 +4,8 @@ djangorestframework==3.18.3
 django-environ==0.11.2
 
 # Database
-psycopg2-binary==2.9.10
+psycopg[binary,pool]==3.3.11
+psycopg-pool==3.3.4
 
 # Authentication
 djangorestframework-simplejwt==5.5.1

@@ -16,7 +16,7 @@ x-backend: &backend
   image: mysuperstore-backend:${RELEASE:-latest}
   restart: unless-stopped
   env_file: ${SHARED_DIR:-/home/ubuntu/mysuperstore/shared}/.env.prod
-  environment:
+  environment: &env
     DJANGO_SETTINGS_MODULE: config.settings.prod
     # Teto do corpo no daphne (413 antes de receber): vídeo do produto vai direto ao
     # Cloudinary; o maior envio pela API é o vídeo de apresentação da loja (30 MB).
@@ -34,6 +34,11 @@ services:
   mss-api:
     <<: *backend
     container_name: mysuperstore-api
+    environment:
+      <<: *env
+      # O role do banco aceita 10 conexões: 6 para a API e folga para o worker, o
+      # backup e as migrations do deploy. Num pico, quem chega a mais espera a vez.
+      DB_POOL_SIZE: "6"
     build:
       context: ../..
       dockerfile: backend/Dockerfile.prod

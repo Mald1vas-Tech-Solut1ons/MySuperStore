@@ -102,6 +102,16 @@ ASGI_APPLICATION = "config.asgi.application"
 DATABASES = {
     "default": env.db("DATABASE_URL", default="sqlite:///db.sqlite3")
 }
+# Cada pedido à API abre a própria conexão, e o banco de produção aceita só 10: num pico,
+# a 11ª dava erro. Com DB_POOL_SIZE as conexões são reaproveitadas e quem chega a mais
+# espera a vez. Só a API liga (ver deploy/oracle/compose.micro.yml); o worker usa uma.
+DB_POOL_SIZE = env.int("DB_POOL_SIZE", default=0)
+if DB_POOL_SIZE and DATABASES["default"]["ENGINE"].endswith("postgresql"):
+    DATABASES["default"]["CONN_MAX_AGE"] = 0  # exigência do Django para usar o pool
+    DATABASES["default"]["CONN_HEALTH_CHECKS"] = True  # o túnel até o banco pode cair
+    DATABASES["default"].setdefault("OPTIONS", {})["pool"] = {
+        "min_size": 1, "max_size": DB_POOL_SIZE, "timeout": 20,
+    }
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
